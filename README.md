@@ -54,10 +54,13 @@ columns, and a task changes status by being **dragged to another column**:
 - Closing a task or goal with **unsaved edits** (Esc, Cancel or a click
   outside) asks before discarding them.
 - **Deleting a task** happens at once, and **Undo** (`Cmd/Ctrl+Z`, or the
-  button in the notice) brings it back whole. Undo is remembered until the
-  app quits: pressed again, it brings back the removal before. In a task's
-  details it puts back the checklist item or ticket last removed from that
-  task. Deleting a goal or a category cannot be undone, so those ask first,
+  button in the notice) brings it back whole. Undo also takes back a move
+  or a completion, and is remembered until the app quits: pressed again,
+  it takes back the change before. In a task's details it puts back the
+  checklist item or ticket last removed from that task.
+- **Save** in a task's details also takes whatever is still typed in
+  "Add an item…" or the ticket field, and `Cmd/Ctrl+I` jumps to
+  "Add an item…". Deleting a goal or a category cannot be undone, so those ask first,
   with Cancel as the default.
 - A goal's board shows its **progress** and target date beside its name.
 - Every button and checkbox is a **Tab** stop. Within a group (category chips,
@@ -75,11 +78,18 @@ to the first result; `Esc` on the board clears the search.
 Each list has "+ Add a task" at its foot. Within a column, tasks are ordered by
 due date, then priority; Done shows the most recent first.
 
+## Window
+
+On macOS the window has no title bar. The close, minimise and zoom buttons sit
+over the left end of the header; drag an empty part of the header to move the
+window, and double-click it to zoom. This works with a dialog open too. In
+full screen the buttons are hidden and the header starts at the edge.
+
 ## Tray
 
 Daybook keeps an icon in the system tray (menu bar on macOS). Closing the
 window only hides it; the app keeps running. The tray menu has **Show Daybook**
-and **Close**, which quits the app. On Linux the tray needs
+and **Quit Daybook**. On Linux the tray needs
 `libayatana-appindicator3` installed.
 
 ## Where the data lives
@@ -111,9 +121,10 @@ choice is the only thing stored elsewhere (the webview's localStorage).
 | `X` / `Space`      | Complete or reopen the selected task                |
 | `Enter` / `E`      | Open the task; on a goal, Enter opens, E: details   |
 | `Backspace` / `Delete` | Delete the selected task at once; a goal asks first |
-| `Cmd/Ctrl+Z`       | Undo the last removal (task, checklist item, ticket) |
+| `Cmd/Ctrl+Z`       | Undo the last move, completion or delete; in a task's details, the last removed item or ticket |
 | `Esc`              | Leave a field, dismiss an error, clear the search, close a dialog, go back |
 | `Cmd/Ctrl+Enter`   | Save from inside a dialog                           |
+| `Cmd/Ctrl+I`       | In a task's details, go to "Add an item…"           |
 | `T`                | Theme: system, light, dark                          |
 | `?`                | Shortcut help                                       |
 

@@ -21,7 +21,8 @@ import { COLORS, COLUMNS, goalProgress, linearTicket } from "./lib/domain.ts";
  */
 export interface ChecklistProps {
   items: ChecklistItem[];
-  onAdd: (title: string) => void;
+  /** Resolves to true once the item is added. */
+  onAdd: (title: string) => Promise<boolean>;
   onToggle: (item: ChecklistItem) => void;
   /** Resolves to true once the new text is saved. */
   onRename: (item: ChecklistItem, title: string) => Promise<boolean>;
@@ -115,27 +116,37 @@ export function TaskDialog(props: {
   done?: { since: string | null; list: string; onToggle: () => void };
   /** The item or ticket last removed from this task, which can be put back. */
   undo?: { text: string; onUndo: () => void };
-  onSave: (input: TaskInput) => void;
+  /** `typed`: what was left in the two add fields without being entered, to be saved along with the task. */
+  onSave: (input: TaskInput, typed: { item: string; tickets: string[] }) => void;
   onDelete?: () => void;
   /** Asked to close; `dirty` says there are edits that Save has not written. */
   onClose: (dirty: boolean) => void;
 }) {
   const [form, setForm] = useState(props.initial);
   const set = (patch: Partial<TaskInput>) => setForm({ ...form, ...patch });
+  // The text in "Add an item…" and in the ticket field. Kept here because, typed but
+  // not entered, it is an unsaved edit like any other: Save takes it, closing asks first.
+  const [item, setItem] = useState("");
+  const [ticket, setTicket] = useState("");
+  const [ticketRefused, setTicketRefused] = useState(false);
   // On a new task, tickets and the checklist wait for Save too, so a change to either is an unsaved edit.
   const waiting =
     form.id === null
       ? JSON.stringify([props.tickets?.links.map((l) => l.url), props.checklist?.items.map((i) => [i.title, i.done])])
       : "";
   const [waitingAtOpen] = useState(waiting);
-  const dirty = !sameFields(inOrder(form), inOrder(props.initial)) || waiting !== waitingAtOpen;
+  const dirty =
+    !sameFields(inOrder(form), inOrder(props.initial)) || waiting !== waitingAtOpen || item.trim() !== "" || ticket.trim() !== "";
   const close = () => props.onClose(dirty);
   // Offer active goals, plus whatever goal the task is already linked to.
   const goals = props.goals.filter((g) => g.status === "active" || g.id === props.initial.goal_id);
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    props.onSave(form);
+    const urls = ticket.trim() ? ticketUrls(ticket) : [];
+    if (!urls) return setTicketRefused(true); // the field says why; nothing is saved until it is fixed or emptied
+    const have = new Set(props.tickets?.links.map((l) => l.ticket));
+    props.onSave(form, { item: item.trim(), tickets: urls.filter((url) => !have.has(linearTicket(url)!)) });
   }
 
   return (
@@ -221,7 +232,9 @@ export function TaskDialog(props: {
             <p className="state">
               {props.done.since && (
                 <span>
-                  Done since {props.done.since}. Reopening returns it to {props.done.list}.
+                  {/* "Completed today", but "Completed on Mar 3". */}
+                  Completed {/day$/.test(props.done.since) ? "" : "on "}
+                  {props.done.since}. Reopening returns it to {props.done.list}.
                 </span>
               )}
               <button type="button" tabIndex={0} onClick={props.done.onToggle}>
@@ -229,8 +242,18 @@ export function TaskDialog(props: {
               </button>
             </p>
           )}
-          {props.tickets && <Tickets {...props.tickets} />}
-          {props.checklist && <Checklist {...props.checklist} />}
+          {props.tickets && (
+            <Tickets
+              {...props.tickets}
+              text={ticket}
+              refused={ticketRefused}
+              onText={(text) => {
+                setTicket(text);
+                setTicketRefused(false);
+              }}
+            />
+          )}
+          {props.checklist && <Checklist {...props.checklist} text={item} onText={setItem} />}
           {props.undo && (
             <p className="state" role="status">
               <span>{props.undo.text}</span>
@@ -263,8 +286,8 @@ function sameFields(a: object, b: object): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function Checklist({ items, onAdd, onToggle, onRename, onDelete }: ChecklistProps) {
-  const [text, setText] = useState("");
+function Checklist(props: ChecklistProps & { text: string; onText: (text: string) => void }) {
+  const { items, onAdd, onToggle, onRename, onDelete, text } = props;
   const add = useRef<HTMLInputElement>(null);
   const removed = useFocusAfterRemoval(items.length, add);
   const percent = items.length ? Math.round((items.filter((i) => i.done).length / items.length) * 100) : 0;
@@ -307,16 +330,18 @@ function Checklist({ items, onAdd, onToggle, onRename, onDelete }: ChecklistProp
       <input
         ref={add}
         value={text}
+        data-add-item
         placeholder="Add an item…"
+        title="Add a checklist item (⌘I or Ctrl+I from anywhere in the dialog)"
         aria-label="Add a checklist item"
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => props.onText(e.target.value)}
         onKeyDown={(e) => {
           // Plain Enter adds the item; it must not submit the task form around it.
           if (e.key !== "Enter" || e.metaKey || e.ctrlKey) return;
           e.preventDefault();
           if (!text.trim()) return;
-          onAdd(text);
-          setText("");
+          // Cleared only once it is saved: a refused or dropped add leaves the words to try again.
+          void onAdd(text).then((added) => added && props.onText(""));
         }}
       />
     </fieldset>
@@ -334,8 +359,9 @@ function ticketUrls(text: string): string[] | null {
  * attaches it at once (several at a time too); typing one enables the button,
  * which names the ticket it is about to attach.
  */
-function Tickets({ links, onAdd, onOpen, onDelete }: TicketsProps) {
-  const [text, setText] = useState("");
+function Tickets(props: TicketsProps & { text: string; refused: boolean; onText: (text: string) => void }) {
+  const { links, onAdd, onOpen, onDelete, text } = props;
+  const setText = props.onText;
   const [note, setNote] = useState<{ error: boolean; text: string } | null>(null);
   /** The ticket just attached, so its chip can announce itself. */
   const [fresh, setFresh] = useState<string[]>([]);
@@ -343,12 +369,17 @@ function Tickets({ links, onAdd, onOpen, onDelete }: TicketsProps) {
   const removed = useFocusAfterRemoval(links.length, input);
   const ready = ticketUrls(text);
 
+  const notALink = { error: true, text: "That is not a Linear ticket link. It should look like https://linear.app/…/issue/ABC-123" };
+  // Save found something in the field that is not a link: say so here, where it can be fixed.
+  useEffect(() => {
+    if (!props.refused) return;
+    setNote(notALink);
+    input.current?.focus();
+  }, [props.refused]);
+
   async function attach(from: string) {
     const urls = ticketUrls(from);
-    if (!urls) {
-      setNote({ error: true, text: "That is not a Linear ticket link. It should look like https://linear.app/…/issue/ABC-123" });
-      return;
-    }
+    if (!urls) return setNote(notALink);
     const have = new Set(links.map((l) => l.ticket));
     const repeated: string[] = [];
     const wanted = urls.filter((url) => {
@@ -673,38 +704,78 @@ export function ConfirmDialog(props: {
   );
 }
 
-const SHORTCUTS: [string, string][] = [
-  ["1 2", "Dashboard, Goals"],
-  ["N", "Add a task to the Inbox (Enter saves, Shift+Enter opens details)"],
-  ["/", "Search tasks: text, or a Linear ticket by id or number (ENG-123, 123). Enter or ↓ goes to the results"],
-  ["O", "Open the selected task's Linear ticket in the browser (the one a search matched, else its first)"],
-  ["C", "Category filter (← → between categories, Space to pick)"],
-  ["G", "New goal"],
-  ["J K or ↓ ↑", "Move between cards"],
-  ["H L or ← →", "Move between columns"],
-  ["Shift + ← → (or H L)", "Move the selected task to the next column"],
-  ["X or Space", "Complete or reopen the selected task"],
-  ["Enter or E", "Open the task / open the goal's board (E for its details)"],
-  ["Backspace or Delete", "Delete the selected task at once, or the selected goal after asking"],
-  ["⌘/Ctrl + Z", "Undo the last removal: a deleted task, or in a task's details its checklist item or ticket. Again for the one before"],
-  ["Esc", "Leave a field, dismiss an error, clear the search, close a dialog, go back"],
-  ["Tab", "Every button and checkbox; ← → within chips, colours, tabs and a question's two answers"],
-  ["⌘/Ctrl + Enter", "Save from inside a dialog"],
-  ["T", "Switch theme (system, light, dark)"],
-  ["?", "Show this help"],
+const SHORTCUTS: [string, [string, string][]][] = [
+  [
+    "Getting around",
+    [
+      ["1 2", "Dashboard, Goals"],
+      ["J K or ↓ ↑", "Move between cards"],
+      ["H L or ← →", "Move between columns"],
+      ["/", "Search tasks: text, or a Linear ticket by id or number (ENG-123, 123). Enter or ↓ goes to the results"],
+      ["C", "Category filter (← → between categories, Space to pick)"],
+      ["Tab", "Every button and checkbox; ← → within chips, colours, tabs and a question's two answers"],
+      ["Esc", "Leave a field, dismiss an error, clear the search, close a dialog, go back"],
+    ],
+  ],
+  [
+    "Tasks",
+    [
+      ["N", "Add a task to the Inbox (Enter saves, Shift+Enter opens details)"],
+      ["Enter or E", "Open the selected task"],
+      ["X or Space", "Complete or reopen it"],
+      ["Shift + ← →", "Move it to the next column (H and L work too)"],
+      ["O", "Open its Linear ticket in the browser (the one a search matched, else its first)"],
+      ["Backspace", "Delete it at once (Delete works too)"],
+      ["⌘/Ctrl + Z", "Undo the last move, completion or delete. Again for the one before"],
+    ],
+  ],
+  [
+    "In a task's details",
+    [
+      ["⌘/Ctrl + Enter", "Save, from anywhere in the dialog"],
+      ["⌘/Ctrl + I", "Go to “Add an item…” in the checklist"],
+      ["⌘/Ctrl + Z", "Put back the checklist item or ticket just removed"],
+    ],
+  ],
+  [
+    "Goals",
+    [
+      ["G", "New goal"],
+      ["Enter", "Open the selected goal's board"],
+      ["E", "Open its details"],
+      ["Backspace", "Delete it, after asking"],
+    ],
+  ],
+  [
+    "Daybook",
+    [
+      ["T", "Switch theme (system, light, dark)"],
+      ["?", "Show this help"],
+    ],
+  ],
 ];
 
 export function HelpDialog({ onClose }: { onClose: () => void }) {
+  // Opened at its top: the dialog would otherwise start at its only button, which is at the foot.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => top.current?.focus(), []);
   return (
-    <Modal title="Keyboard shortcuts" onClose={onClose}>
-      <dl className="shortcuts">
-        {SHORTCUTS.map(([keys, what]) => (
-          <div key={keys}>
-            <dt>{keys}</dt>
-            <dd>{what}</dd>
-          </div>
+    <Modal title="Keyboard shortcuts" wide onClose={onClose}>
+      <div className="shortcuts" ref={top} tabIndex={-1}>
+        {SHORTCUTS.map(([group, keys]) => (
+          <section key={group}>
+            <h3>{group}</h3>
+            <dl>
+              {keys.map(([key, what]) => (
+                <div key={key}>
+                  <dt>{key}</dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
         ))}
-      </dl>
+      </div>
       <p className="hint">
         Quick add understands <code>@today</code> <code>@tomorrow</code> <code>@fri</code>{" "}
         <code>@2026-03-01</code> for the due date, <code>!high</code> <code>!low</code> for priority and{" "}

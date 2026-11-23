@@ -38,6 +38,11 @@ fn set_task_status(store: Store, id: i64, status: String) -> Result<Task, String
 }
 
 #[tauri::command]
+fn place_task(store: Store, id: i64, status: String, completed_at: Option<String>) -> Result<Task, String> {
+    with_db(&store, |db| db.place_task(id, &status, completed_at.as_deref()))
+}
+
+#[tauri::command]
 fn delete_task(store: Store, id: i64) -> Result<(), String> {
     with_db(&store, |db| db.delete_task(id))
 }
@@ -133,11 +138,11 @@ fn show_window(app: &AppHandle) {
     }
 }
 
-/// Tray icon with a small menu. "Close" here is the only way to really quit;
+/// Tray icon with a small menu. "Quit Daybook" here is the only way to really quit;
 /// the window's close button just hides the window.
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show Daybook", true, None::<&str>)?;
-    let close = MenuItem::with_id(app, "close", "Close", true, None::<&str>)?;
+    let close = MenuItem::with_id(app, "close", "Quit Daybook", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &close])?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Daybook")
@@ -181,6 +186,7 @@ fn main() {
             save_task,
             set_task_completed,
             set_task_status,
+            place_task,
             delete_task,
             restore_task,
             add_checklist_item,

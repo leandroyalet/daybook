@@ -1,5 +1,6 @@
 import { Children, createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { dragWindow } from "./api.ts";
 import type { Category, Goal, Task } from "./api.ts";
 
 /** What cards can ask the app to do. Keyboard shortcuts in App call the same functions. */
@@ -270,7 +271,7 @@ export function Chips(props: {
  * Native <dialog>: gives us a focus trap, Escape to close and a backdrop for free.
  * While `dirty`, Escape does not close it; it asks through onClose like every other way out.
  */
-export function Modal(props: { title: string; dirty?: boolean; onClose: () => void; children: ReactNode }) {
+export function Modal(props: { title: string; dirty?: boolean; wide?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const error = useContext(DialogError);
   const alert = useRef<HTMLParagraphElement>(null);
@@ -289,6 +290,7 @@ export function Modal(props: { title: string; dirty?: boolean; onClose: () => vo
   return (
     <dialog
       ref={ref}
+      className={props.wide ? "wide" : undefined}
       aria-labelledby={titleId}
       // The event arrives a moment after the fact. A dialog that is open again by then was only
       // closed by the effect above being re-run (as React's StrictMode does), not by the user.
@@ -306,7 +308,15 @@ export function Modal(props: { title: string; dirty?: boolean; onClose: () => vo
         if (e.target !== ref.current) return;
         const box = ref.current.getBoundingClientRect();
         const inside = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
-        if (!inside) props.onClose();
+        if (inside) return;
+        // The app's header is the window's title bar. Under the backdrop it still is: a press
+        // there moves the window, and leaves the dialog alone.
+        const header = document.querySelector("header")?.getBoundingClientRect();
+        if (header && e.clientY < header.bottom) {
+          if (e.button === 0) void dragWindow().catch(() => {});
+          return;
+        }
+        props.onClose();
       }}
     >
       <h2 id={titleId}>{props.title}</h2>

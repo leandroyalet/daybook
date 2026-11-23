@@ -14,6 +14,9 @@
       {
         "label": "main",
         "title": "Daybook",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 16, "y": 18 },
         "width": 1120,
         "height": 720,
         "dragDropEnabled": false,

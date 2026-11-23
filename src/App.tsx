@@ -27,24 +27,28 @@ type Dialog =
 
 type PendingItem = { title: string; done: boolean };
 
-/** A passing remark. With `undo`, it offers to put back what was just removed. */
+/** A passing remark. With `undo`, it offers to take back the change it reports. */
 interface Notice {
   text: string;
-  undo?: boolean;
+  undo?: Change;
 }
 
 /**
- * Something removed that can be put back: a task, or a checklist item or ticket of
- * the task `taskId`. `what` is how it is named in a sentence.
+ * A change that can be taken back: a task deleted, moved or completed, or a
+ * checklist item or ticket removed from the task `taskId`.
  */
-interface Removal {
-  what: string;
+interface Change {
   taskId: number;
+  /** About the task as a whole, so the selection goes back to its card; false for something inside it. */
   whole: boolean;
-  restore: () => Promise<unknown>;
+  /** What to say once it is taken back. */
+  undone: string;
+  /** For something inside a task: what was done, said beside the Undo in that task's details. */
+  did?: string;
+  revert: () => Promise<unknown>;
 }
 
-/** How many removals are remembered for undoing. They last until the app quits. */
+/** How many changes are remembered for undoing. They last until the app quits. */
 const UNDO_LIMIT = 50;
 
 /** A question to answer before something is lost; see ConfirmDialog. */
@@ -80,10 +84,10 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   /** A passing remark on what just happened, e.g. what quick add understood. */
   const [notice, setNotice] = useState<Notice | null>(null);
-  const say = (text: string, undo?: boolean) => setNotice({ text, undo });
+  const say = (text: string, undo?: Change) => setNotice({ text, undo });
   // Kept apart from the notice, so that no later remark can take the way back with it.
-  const [removals, setRemovals] = useState<Removal[]>([]);
-  const remember = (removal: Removal) => setRemovals((all) => [...all.slice(1 - UNDO_LIMIT), removal]);
+  const [changes, setChanges] = useState<Change[]>([]);
+  const remember = (change: Change) => setChanges((all) => [...all.slice(1 - UNDO_LIMIT), change]);
   // What narrows the board: a search and one category. Kept here so Escape can
   // clear the search and a new task can be reported as hidden by either.
   const [query, setQuery] = useState("");
@@ -103,6 +107,8 @@ export default function App() {
   const landOn = useRef<number | null>(null);
   /** A change is being saved. */
   const busy = useRef(false);
+  /** The change being saved closes the dialog it was made in (Save, Delete). */
+  const closing = useRef(false);
 
   const reload = useCallback(async () => {
     const [t, g, c] = await Promise.all([api.listTasks(), api.listGoals(), api.listCategories()]);
@@ -114,8 +120,10 @@ export default function App() {
     // A view transition lets the browser slide every card from where it was to
     // where it is now (see view-transition-name on the cards). Where there is
     // no support, motion is unwanted, or the window is hidden (in the tray),
-    // the board simply updates.
-    if (document.startViewTransition && !document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    // the board simply updates. So it does under a dialog that stays open: the
+    // sliding cards are drawn above everything, the dialog included.
+    const covered = document.querySelector("dialog[open]") !== null && !closing.current;
+    if (document.startViewTransition && !document.hidden && !covered && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const transition = document.startViewTransition(() => flushSync(apply));
       // A transition can still be skipped (the window gets hidden, another one starts);
       // the update is applied regardless, so that is nothing to report.
@@ -281,7 +289,7 @@ export default function App() {
   });
 
   const actions: Actions = {
-    toggleTask: (t) => void run(() => api.setTaskCompleted(t.id, t.completed_at === null)),
+    toggleTask: (t) => void placeTask(t, () => api.setTaskCompleted(t.id, t.completed_at === null)),
     editTask: (t) => openDialog({ kind: "task", input: t }),
     openGoal: (g) => go({ name: "goal", id: g.id }),
   };
@@ -292,31 +300,46 @@ export default function App() {
   function moveTask(taskId: number, column: ColumnId) {
     const task = tasks.find((t) => t.id === taskId);
     if (!task || columnOf(task) === column) return;
-    void run(() => {
+    void placeTask(task, () => {
       restoreTask.current = taskId;
       return column === "done" ? api.setTaskCompleted(taskId, true) : api.setTaskStatus(taskId, column);
     });
   }
 
-  /** A task goes at once, with no question, because it can be brought back whole. */
-  async function deleteTask(task: Task) {
-    if (!(await run(() => api.deleteTask(task.id)))) return;
-    setDialog(null);
-    remember({ what: `"${task.title}"`, taskId: task.id, whole: true, restore: () => api.restoreTask(task) });
-    say(`Deleted "${task.title}".`, true);
+  /** Moves, completes or reopens a task, remembering where it was so that undo can put it back there. */
+  async function placeTask(task: Task, change: () => Promise<unknown>) {
+    if (!(await run(change))) return;
+    const was = task.completed_at === null ? COLUMNS.find((c) => c.id === task.status)!.title : "Done";
+    remember({
+      taskId: task.id,
+      whole: true,
+      undone: `"${task.title}" is back in ${was}.`,
+      revert: () => api.placeTask(task.id, task.status, task.completed_at),
+    });
   }
 
-  /** Puts back the latest removal; asked again, the one before it. */
-  async function undo() {
-    const last = removals[removals.length - 1];
-    if (!last || busy.current) return;
+  /** A task goes at once, with no question, because it can be brought back whole. */
+  async function deleteTask(task: Task) {
+    closing.current = true;
+    const deleted = await run(() => api.deleteTask(task.id));
+    closing.current = false;
+    if (!deleted) return;
+    setDialog(null);
+    const change = { taskId: task.id, whole: true, undone: `Restored "${task.title}".`, revert: () => api.restoreTask(task) };
+    remember(change);
+    say(`Deleted "${task.title}".`, change);
+  }
+
+  /** Takes back the latest change (or the one given); asked again, the one before it. */
+  async function undo(change = changes[changes.length - 1]) {
+    if (!change || busy.current) return;
     const ok = await run(() => {
-      if (last.whole) restoreTask.current = last.taskId; // the selection goes back to the task
-      return last.restore();
+      if (change.whole) restoreTask.current = change.taskId; // the selection goes back to the task
+      return change.revert();
     }, false);
-    // Whether or not it worked: what cannot be put back now (its task has gone) never will be.
-    setRemovals((all) => all.filter((r) => r !== last));
-    if (ok && !dialog) say(`Restored ${last.what}.`);
+    // Whether or not it worked: what cannot be taken back now (its task has gone) never will be.
+    setChanges((all) => all.filter((c) => c !== change));
+    if (ok && !dialog) say(change.undone);
   }
 
   // A goal or a category cannot be brought back, so these ask first, and Enter
@@ -330,7 +353,10 @@ export default function App() {
       focus: "back",
       message: `The goal "${title}" will be deleted permanently. Its tasks are kept.`,
       onConfirm: async () => {
-        if (await run(() => api.deleteGoal(id))) {
+        closing.current = true;
+        const deleted = await run(() => api.deleteGoal(id));
+        closing.current = false;
+        if (deleted) {
           setDialog(null);
           if (currentGoalId === id) go({ name: "goals" });
         }
@@ -349,7 +375,7 @@ export default function App() {
       focus: "back",
       message:
         `The category "${category.name}" will be deleted permanently. ` +
-        (used === 0 ? "No task uses it." : `${used === 1 ? "1 task loses" : `${used} tasks lose`} this label; the tasks are kept.`),
+        (used === 0 ? "No task uses it." : `${used === 1 ? "1 task loses" : `${used} tasks lose`} this category; the tasks are kept.`),
       onConfirm: () => {
         // The question goes first, so that focus is back in the Categories dialog when the row disappears.
         setConfirm(null);
@@ -486,7 +512,7 @@ export default function App() {
       // Undo. Where text is being typed the keys keep their usual meaning, and inside
       // a task's details they only reach what was removed from that task.
       if (mod && !e.shiftKey && e.key.toLowerCase() === "z" && !typing) {
-        if (!e.repeat && (top ? dialogUndo : removals.length > 0)) {
+        if (!e.repeat && (top ? dialogUndo : changes.length > 0)) {
           e.preventDefault();
           void undo();
         }
@@ -495,6 +521,12 @@ export default function App() {
       if (top) {
         // Cmd/Ctrl+Enter saves the dialog on top, wherever in it focus is. Its other keys are its own.
         if (mod && e.key === "Enter" && !e.repeat) top.querySelector<HTMLFormElement>("form[data-save]")?.requestSubmit();
+        // Cmd/Ctrl+I goes straight to the checklist's "Add an item…", which is otherwise many Tabs away.
+        if (mod && !e.shiftKey && e.key.toLowerCase() === "i") {
+          const add = top.querySelector<HTMLElement>("[data-add-item]");
+          if (add) e.preventDefault();
+          add?.focus();
+        }
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -598,13 +630,15 @@ export default function App() {
   const pendingItems = dialog?.kind === "task" && dialog.input.id === null ? (dialog.checklist ?? []) : [];
   const openGoal = dialog?.kind === "goal" ? goals.find((g) => g.id === dialog.input.id) : undefined;
   // In a task's details, undo reaches only the item or ticket last removed from that task.
-  const lastRemoval = removals[removals.length - 1];
-  const dialogUndo = openTask && !confirm && lastRemoval && !lastRemoval.whole && lastRemoval.taskId === openTask.id ? lastRemoval : undefined;
+  const lastChange = changes[changes.length - 1];
+  const dialogUndo = openTask && !confirm && lastChange && !lastChange.whole && lastChange.taskId === openTask.id ? lastChange : undefined;
 
   return (
     <>
-      <header>
-        <nav>
+      {/* The header stands in for the title bar: dragging its empty parts moves the window, a double click zooms it.
+          The quick-add field stops short of the full width to leave a stretch to take hold of. */}
+      <header data-tauri-drag-region>
+        <nav data-tauri-drag-region>
           {NAV.map(([name, label], i) => (
             <button
               key={name}
@@ -632,7 +666,7 @@ export default function App() {
             aria-label="Quick add task"
           />
         </form>
-        <button title="Switch theme (T)" tabIndex={0} onClick={cycleTheme}>
+        <button className="theme" title="Switch theme (T)" tabIndex={0} onClick={cycleTheme}>
           {theme === "system" ? "Auto" : theme === "light" ? "Light" : "Dark"}
         </button>
         <button title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" tabIndex={0} onClick={() => openDialog({ kind: "help" })}>
@@ -663,8 +697,8 @@ export default function App() {
         !confirm && (
           <p className="toast" role="status">
             {notice.text}
-            {notice.undo && removals.length > 0 && (
-              <button className="link" tabIndex={0} title="Bring it back (⌘Z or Ctrl+Z)" onClick={() => void undo()}>
+            {notice.undo && changes.includes(notice.undo) && (
+              <button className="link" tabIndex={0} title="Bring it back (⌘Z or Ctrl+Z)" onClick={() => void undo(notice.undo)}>
                 Undo
               </button>
             )}
@@ -682,19 +716,22 @@ export default function App() {
             openTask
               ? {
                   items: openTask.checklist,
-                  onAdd: (title) => void run(() => api.addChecklistItem(openTask.id, title)),
+                  onAdd: (title) => run(() => api.addChecklistItem(openTask.id, title)),
                   onToggle: (item) => void run(() => api.setChecklistItemDone(item.id, !item.done)),
                   onRename: (item, title) => run(() => api.setChecklistItemTitle(item.id, title)),
                   onDelete: (item) =>
                     void run(() => api.deleteChecklistItem(item.id)).then((ok) => {
-                      if (ok) remember({ what: `"${item.title}"`, taskId: openTask.id, whole: false, restore: () => api.restoreChecklistItem(item) });
+                      if (ok) remember({ taskId: openTask.id, whole: false, did: `Removed "${item.title}".`, undone: `Restored "${item.title}" to "${openTask.title}".`, revert: () => api.restoreChecklistItem(item) });
                     }),
                 }
               : dialog.input.id === null
                 ? {
                     // Not saved yet, so not numbered yet: an item is known by its place in the list.
                     items: pendingItems.map((item, i) => ({ id: -1 - i, task_id: 0, ...item })),
-                    onAdd: (title) => setDialog({ ...dialog, checklist: [...pendingItems, { title: title.trim(), done: false }] }),
+                    onAdd: async (title) => {
+                      setDialog({ ...dialog, checklist: [...pendingItems, { title: title.trim(), done: false }] });
+                      return true;
+                    },
                     onToggle: (item) =>
                       setDialog({
                         ...dialog,
@@ -719,7 +756,7 @@ export default function App() {
                   onOpen: (link) => void api.openTicketLink(link.id).catch((e) => setError(String(e))),
                   onDelete: (link) =>
                     void run(() => api.deleteTicketLink(link.id)).then((ok) => {
-                      if (ok) remember({ what: link.ticket, taskId: openTask.id, whole: false, restore: () => api.restoreTicketLink(link) });
+                      if (ok) remember({ taskId: openTask.id, whole: false, did: `Removed ${link.ticket}.`, undone: `Restored ${link.ticket} to "${openTask.title}".`, revert: () => api.restoreTicketLink(link) });
                     }),
                 }
               : dialog.input.id === null
@@ -737,17 +774,23 @@ export default function App() {
             openTask && {
               since: openTask.completed_at && inSentence(formatDate(toISODate(new Date(openTask.completed_at)), today)),
               list: COLUMNS.find((c) => c.id === openTask.status)!.title,
-              onToggle: () => actions.toggleTask(openTask),
+              // Not remembered for undo: the button that takes it back is right here.
+              onToggle: () => void run(() => api.setTaskCompleted(openTask.id, openTask.completed_at === null)),
             }
           }
-          undo={dialogUndo && { text: `Removed ${dialogUndo.what}.`, onUndo: () => void undo() }}
+          undo={dialogUndo && { text: dialogUndo.did ?? "", onUndo: () => void undo() }}
           onClose={requestClose}
-          onSave={async (input) => {
+          onSave={async (input, typed) => {
+            // Whatever was left typed in the two add fields is taken as meant, and saved too.
+            const urls = [...pendingTickets, ...typed.tickets];
+            const items = typed.item ? [...pendingItems, { title: typed.item, done: false }] : pendingItems;
             let saved: Task | undefined;
+            closing.current = true;
             const ok = await run(async () => {
-              saved = await saveTask(input, pendingTickets, pendingItems);
+              saved = await saveTask(input, urls, items);
               restoreTask.current = saved.id; // the selection stays with the card, wherever the edit sent it
             });
+            closing.current = false;
             if (!ok) return;
             setDialog(null);
             if (input.id === null) {
@@ -764,7 +807,10 @@ export default function App() {
           goal={openGoal}
           onClose={requestClose}
           onSave={async (input) => {
-            if (await run(() => api.saveGoal(input))) setDialog(null);
+            closing.current = true;
+            const ok = await run(() => api.saveGoal(input));
+            closing.current = false;
+            if (ok) setDialog(null);
           }}
           onDelete={dialog.input.id === null ? undefined : () => confirmDeleteGoal(dialog.input.id!, dialog.input.title)}
         />
