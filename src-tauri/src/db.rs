@@ -407,6 +407,17 @@ impl Db {
         self.get_task(id)
     }
 
+    /// Undoes a move: puts the task back in the list it was in, done on the day it was done.
+    pub fn place_task(&mut self, id: i64, status: &str, completed_at: Option<&str>) -> Result<Task> {
+        one_of(status, TASK_STATUSES, "status")?;
+        let changed = self.conn.execute(
+            &format!("UPDATE task SET status = ?2, completed_at = ?3, updated_at = {NOW} WHERE id = ?1"),
+            params![id, status, completed_at],
+        )?;
+        found(changed)?;
+        self.get_task(id)
+    }
+
     pub fn delete_task(&mut self, id: i64) -> Result<()> {
         found(self.conn.execute("DELETE FROM task WHERE id = ?1", [id])?)
     }
@@ -842,6 +853,24 @@ mod tests {
 
         let reopened = db.set_task_completed(id, false).unwrap();
         assert_eq!(reopened.completed_at, None);
+    }
+
+    #[test]
+    fn puts_a_task_back_where_a_move_took_it_from() {
+        let mut db = db();
+        let id = db.save_task(TaskInput { status: "waiting".into(), ..task("Call bank") }).unwrap().id;
+        let done = db.set_task_completed(id, true).unwrap();
+
+        // Dragged out of Done to another list, then undone: done again, on the same day, in its old list.
+        db.set_task_status(id, "someday").unwrap();
+        let back = db.place_task(id, "waiting", done.completed_at.as_deref()).unwrap();
+        assert_eq!((back.status.as_str(), &back.completed_at), ("waiting", &done.completed_at));
+
+        let pending = db.place_task(id, "inbox", None).unwrap();
+        assert_eq!((pending.status.as_str(), pending.completed_at), ("inbox", None));
+
+        assert!(matches!(db.place_task(id, "done", None), Err(Error::Invalid(_))));
+        assert!(matches!(db.place_task(99, "inbox", None), Err(Error::NotFound)));
     }
 
     #[test]

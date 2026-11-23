@@ -1,5 +1,6 @@
 // Thin typed wrappers over the Rust commands in src-tauri/src/main.rs.
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export type Priority = "low" | "medium" | "high";
 /** The GTD list a pending task is in. "Done" is not one of them: that is `completed_at`. */
@@ -83,6 +84,9 @@ export const setTaskCompleted = (id: number, completed: boolean) =>
 export const setTaskStatus = (id: number, status: TaskStatus) => invoke<Task>("set_task_status", { id, status });
 export const deleteTask = (id: number) => invoke<void>("delete_task", { id });
 /** Undoes a delete: the task comes back as it was, checklist and tickets included. */
+/** Puts a task back where a move took it from: its list, and the moment it was completed (null for pending). */
+export const placeTask = (id: number, status: TaskStatus, completedAt: string | null) =>
+  invoke<Task>("place_task", { id, status, completedAt });
 export const restoreTask = (task: Task) => invoke<Task>("restore_task", { task });
 
 export const addChecklistItem = (taskId: number, title: string) =>
@@ -109,3 +113,8 @@ export const deleteCategory = (id: number) => invoke<void>("delete_category", { 
 export const listGoals = () => invoke<Goal[]>("list_goals");
 export const saveGoal = (input: GoalInput) => invoke<Goal>("save_goal", { input });
 export const deleteGoal = (id: number) => invoke<void>("delete_goal", { id });
+
+/** Starts moving the window with the pointer, as dragging a title bar would. */
+export const dragWindow = () => getCurrentWindow().startDragging();
+/** Whether the window fills the screen; on macOS its close, minimise and zoom buttons are then hidden. */
+export const isFullscreen = () => getCurrentWindow().isFullscreen();
