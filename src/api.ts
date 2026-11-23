@@ -1,0 +1,111 @@
+// Thin typed wrappers over the Rust commands in src-tauri/src/main.rs.
+import { invoke } from "@tauri-apps/api/core";
+
+export type Priority = "low" | "medium" | "high";
+/** The GTD list a pending task is in. "Done" is not one of them: that is `completed_at`. */
+export type TaskStatus = "inbox" | "next" | "waiting" | "someday";
+export type GoalStatus = "active" | "completed" | "archived";
+
+export interface Task {
+  id: number;
+  title: string;
+  description: string;
+  /** Local calendar day, YYYY-MM-DD. */
+  due_date: string | null;
+  priority: Priority;
+  /** Kept while the task is completed, so reopening returns it to the same list. */
+  status: TaskStatus;
+  /** The ids of the task's categories; empty when it has none. */
+  category_ids: number[];
+  goal_id: number | null;
+  /** UTC timestamp; null while the task is pending. */
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  /** In the order the items were added. */
+  checklist: ChecklistItem[];
+  /** Linear tickets, in the order they were attached. */
+  tickets: TicketLink[];
+}
+
+export interface ChecklistItem {
+  id: number;
+  task_id: number;
+  title: string;
+  done: boolean;
+}
+
+/** A link to a Linear ticket. */
+export interface TicketLink {
+  id: number;
+  task_id: number;
+  url: string;
+  /** The ticket id taken from the URL, e.g. ENG-123. This is what is shown. */
+  ticket: string;
+}
+
+/** A named colour label. `color` is one of the palette names in lib/domain.ts. */
+export interface Category {
+  id: number;
+  name: string;
+  color: string;
+}
+
+export interface Goal {
+  id: number;
+  title: string;
+  description: string;
+  target_date: string | null;
+  status: GoalStatus;
+  /** Manual progress 0-100; null means "derive it from linked tasks". */
+  progress: number | null;
+  created_at: string;
+  updated_at: string;
+  task_total: number;
+  task_done: number;
+}
+
+/** `id: null` creates; otherwise updates. */
+export type TaskInput = { id: number | null } & Pick<
+  Task,
+  "title" | "description" | "due_date" | "priority" | "status" | "category_ids" | "goal_id"
+>;
+export type CategoryInput = { id: number | null } & Pick<Category, "name" | "color">;
+export type GoalInput = { id: number | null } & Pick<
+  Goal,
+  "title" | "description" | "target_date" | "status" | "progress"
+>;
+
+export const listTasks = () => invoke<Task[]>("list_tasks");
+export const saveTask = (input: TaskInput) => invoke<Task>("save_task", { input });
+export const setTaskCompleted = (id: number, completed: boolean) =>
+  invoke<Task>("set_task_completed", { id, completed });
+export const setTaskStatus = (id: number, status: TaskStatus) => invoke<Task>("set_task_status", { id, status });
+export const deleteTask = (id: number) => invoke<void>("delete_task", { id });
+/** Undoes a delete: the task comes back as it was, checklist and tickets included. */
+export const restoreTask = (task: Task) => invoke<Task>("restore_task", { task });
+
+export const addChecklistItem = (taskId: number, title: string) =>
+  invoke<Task>("add_checklist_item", { taskId, title });
+export const setChecklistItemDone = (id: number, done: boolean) =>
+  invoke<Task>("set_checklist_item_done", { id, done });
+export const deleteChecklistItem = (id: number) => invoke<Task>("delete_checklist_item", { id });
+export const setChecklistItemTitle = (id: number, title: string) =>
+  invoke<Task>("set_checklist_item_title", { id, title });
+/** Undoes a removal: the item returns to its place in the list. */
+export const restoreChecklistItem = (item: ChecklistItem) => invoke<Task>("restore_checklist_item", { item });
+
+export const addTicketLink = (taskId: number, url: string) => invoke<Task>("add_ticket_link", { taskId, url });
+export const deleteTicketLink = (id: number) => invoke<Task>("delete_ticket_link", { id });
+/** Undoes a removal. */
+export const restoreTicketLink = (link: TicketLink) => invoke<Task>("restore_ticket_link", { link });
+/** Opens the ticket in the system's default browser. */
+export const openTicketLink = (id: number) => invoke<void>("open_ticket_link", { id });
+
+export const listCategories = () => invoke<Category[]>("list_categories");
+export const saveCategory = (input: CategoryInput) => invoke<Category>("save_category", { input });
+export const deleteCategory = (id: number) => invoke<void>("delete_category", { id });
+
+export const listGoals = () => invoke<Goal[]>("list_goals");
+export const saveGoal = (input: GoalInput) => invoke<Goal>("save_goal", { input });
+export const deleteGoal = (id: number) => invoke<void>("delete_goal", { id });

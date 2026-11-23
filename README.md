@@ -1,0 +1,169 @@
+# Daybook
+
+A small, local-first desktop app for personal TODOs and long-term goals.
+Tauri 2 + Rust + SQLite underneath, React + TypeScript on top. No accounts,
+no network, no telemetry.
+
+## Run it
+
+Requires Node 22.18+ (24 recommended) and a Rust toolchain, plus the
+[Tauri system prerequisites](https://tauri.app/start/prerequisites/) on Windows and Linux.
+
+```sh
+npm install
+npm run app       # development, with hot reload
+npm run bundle    # release build -> src-tauri/target/release/bundle/
+npm test          # UI logic tests, type-check + build, then Rust persistence tests
+```
+
+## The board
+
+Daybook follows GTD (Getting Things Done). Tasks live on a board with five
+columns, and a task changes status by being **dragged to another column**:
+
+| Column          | What belongs there                                   |
+| --------------- | ---------------------------------------------------- |
+| Inbox           | Everything new, until you decide what it is          |
+| Next actions    | What you can do now                                  |
+| Waiting for     | Blocked on someone or something else                 |
+| Someday / maybe | Not now                                              |
+| Done            | Completed; dragging a card back out reopens it       |
+
+- The **Dashboard** is this board with every task on it.
+- A **goal** groups tasks, like a small project. The Goals screen shows goals
+  as cards; opening one shows the same board with just that goal's tasks.
+  Click the goal's name there for its details.
+- Cards show a title and nothing else, plus a strip in the colour of each of
+  the task's **categories**. Click a card (or select it and press `Enter`) for its
+  details, including its **checklist**. Checklist items are saved as you add,
+  tick, reword or remove them, independently of the Save button; on a new
+  task they are saved with it. The details also say when a task is done, and
+  can complete or reopen it.
+- A column's heading says how many of its tasks are **overdue**, since cards
+  carry no dates.
+- A task can have **Linear tickets** attached: paste a ticket's link
+  (`https://linear.app/…/issue/ENG-123/…`) in the task's details, new or
+  saved, and it is attached as soon as it is pasted. Only the
+  ticket id (`ENG-123`) is shown; clicking it opens the ticket in your default
+  browser, and so does `O` on a selected card (with several tickets: the one
+  a search matched, else the first).
+- **Categories** have a name and a colour, and a task can have several: pick
+  them in the task's details. Manage them with the Categories button; click a
+  category above the board to show only its tasks. Deleting one asks first and
+  says how many tasks carry it.
+- Closing a task or goal with **unsaved edits** (Esc, Cancel or a click
+  outside) asks before discarding them.
+- **Deleting a task** happens at once, and **Undo** (`Cmd/Ctrl+Z`, or the
+  button in the notice) brings it back whole. Undo is remembered until the
+  app quits: pressed again, it brings back the removal before. In a task's
+  details it puts back the checklist item or ticket last removed from that
+  task. Deleting a goal or a category cannot be undone, so those ask first,
+  with Cancel as the default.
+- A goal's board shows its **progress** and target date beside its name.
+- Every button and checkbox is a **Tab** stop. Within a group (category chips,
+  colours, the Goals tabs, the two answers to a question) `←` `→` move.
+
+The **search** box above the board (`/`) narrows it as you type to the tasks
+that contain every word, in their title, description, checklist or Linear
+ticket ids. Case and accents do not matter. A ticket is found by its full id
+or just its number: `ENG-123`, `eng-123` and `123` all find ENG-123, and so
+does pasting the ticket's link. On a goal's board it searches that goal's
+tasks; it combines with the category filter. While a search is on, a card
+also shows the ticket ids it matched. `Enter` or `↓` moves from the search box
+to the first result; `Esc` on the board clears the search.
+
+Each list has "+ Add a task" at its foot. Within a column, tasks are ordered by
+due date, then priority; Done shows the most recent first.
+
+## Tray
+
+Daybook keeps an icon in the system tray (menu bar on macOS). Closing the
+window only hides it; the app keeps running. The tray menu has **Show Daybook**
+and **Close**, which quits the app. On Linux the tray needs
+`libayatana-appindicator3` installed.
+
+## Where the data lives
+
+One SQLite file, `daybook.db`, in the app's local data directory:
+
+| OS      | Path                                                      |
+| ------- | --------------------------------------------------------- |
+| macOS   | `~/Library/Application Support/com.daybook.desktop/`      |
+| Windows | `%LOCALAPPDATA%\com.daybook.desktop\`                     |
+| Linux   | `~/.local/share/com.daybook.desktop/`                     |
+
+Every change is written immediately. To back up, copy that file. The theme
+choice is the only thing stored elsewhere (the webview's localStorage).
+
+## Keyboard
+
+| Key                | Action                                              |
+| ------------------ | --------------------------------------------------- |
+| `1` `2`            | Dashboard, Goals                                    |
+| `N`                | Add to the Inbox (Enter saves, Shift+Enter: details)|
+| `/`                | Search tasks (Enter or ↓: to the results)           |
+| `O`                | Open the selected task's Linear ticket              |
+| `C`                | Category filter (`←` `→` between categories, Space picks) |
+| `G`                | New goal                                            |
+| `J` `K` / `↓` `↑`  | Move between cards                                  |
+| `H` `L` / `←` `→`  | Move between columns                                |
+| `Shift` + `←` `→` (or `H` `L`) | Move the selected task to the next column |
+| `X` / `Space`      | Complete or reopen the selected task                |
+| `Enter` / `E`      | Open the task; on a goal, Enter opens, E: details   |
+| `Backspace` / `Delete` | Delete the selected task at once; a goal asks first |
+| `Cmd/Ctrl+Z`       | Undo the last removal (task, checklist item, ticket) |
+| `Esc`              | Leave a field, dismiss an error, clear the search, close a dialog, go back |
+| `Cmd/Ctrl+Enter`   | Save from inside a dialog                           |
+| `T`                | Theme: system, light, dark                          |
+| `?`                | Shortcut help                                       |
+
+Quick add understands a few tokens anywhere in the line:
+`Call dentist @fri !high #health`
+
+- `@today` `@tomorrow` `@mon`…`@sun` `@2026-03-01`: due date
+- `!high` `!low` (or `!h` `!m` `!l`): priority
+- `#name`: category (a name that matches none creates it); repeat for several, `#home #urgent`
+- a Linear ticket link: attached to the task, and left out of the title
+
+After a task is added, a short notice says what was understood (list, due
+date, priority, tickets, any category it created) and whether the current
+search or category filter is hiding it.
+
+The same tokens work in a column's "+ Add a task". While a goal's board is
+open, tasks you add belong to that goal.
+
+## How it is put together
+
+```
+src-tauri/src/db.rs     schema, migrations, validation, all SQL (+ tests)
+src-tauri/src/main.rs   the Tauri commands wrapping db.rs
+src/api.ts              typed wrappers for those commands
+src/lib/                pure logic: dates, board columns, quick-add parsing, search (+ tests)
+src/App.tsx             state, keyboard handling, layout
+src/views.tsx           the GTD board (Dashboard, a goal) and the Goals screen
+src/components.tsx      board, columns, cards, progress bar, modal
+src/dialogs.tsx         task details (with checklist and tickets), goal details, categories, confirm, help
+```
+
+Design choices worth knowing:
+
+- **SQLite is the only state.** The UI re-reads tasks and goals after every
+  change; there is no client-side cache or state library to get out of sync.
+- **Six tables: `task`, `goal`, `category`, `task_category`, `checklist_item`
+  and `ticket_link`.** Checklist items and ticket links belong to a task and
+  are deleted with it. `task_category` links tasks to their categories.
+  Deleting a category keeps its tasks (they lose that label).
+- **Done is not a status.** `task.status` is the list (inbox, next, waiting,
+  someday); a task is done while `completed_at` is set. So a reopened task
+  goes back to the list it was in.
+- **Drag and drop is the browser's own**, which is why `dragDropEnabled` is
+  off in `tauri.conf.json`: Tauri's file-drop handling would swallow it.
+- **Goal progress** is the share of linked tasks completed, unless you set it
+  by hand in the goal editor.
+- **Deleting a goal keeps its tasks** (they are unlinked).
+- **Offline by construction.** The content security policy only allows the
+  app's own files and the Tauri IPC channel, so the UI cannot reach the network.
+  Opening a ticket hands a stored Linear URL to the system's browser; the UI
+  passes the link's id, never an address.
+- **Schema changes** go at the end of `MIGRATIONS` in `db.rs`; `PRAGMA user_version`
+  tracks which have run.

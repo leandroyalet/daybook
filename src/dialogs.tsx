@@ -1,0 +1,722 @@
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent, RefObject } from "react";
+import type {
+  Category,
+  CategoryInput,
+  ChecklistItem,
+  Goal,
+  GoalInput,
+  GoalStatus,
+  Priority,
+  TaskInput,
+  TaskStatus,
+  TicketLink,
+} from "./api.ts";
+import { Chips, Modal, ProgressBar, roveKeys } from "./components.tsx";
+import { COLORS, COLUMNS, goalProgress, linearTicket } from "./lib/domain.ts";
+
+/**
+ * A task's checklist. On a saved task changes are written at once, independently of
+ * the form's Save; on a new one they wait in the dialog and are saved with it.
+ */
+export interface ChecklistProps {
+  items: ChecklistItem[];
+  onAdd: (title: string) => void;
+  onToggle: (item: ChecklistItem) => void;
+  /** Resolves to true once the new text is saved. */
+  onRename: (item: ChecklistItem, title: string) => Promise<boolean>;
+  onDelete: (item: ChecklistItem) => void;
+}
+
+/**
+ * A task's Linear tickets. On a saved task changes are written at once, like the
+ * checklist; on a new one they wait in the dialog and are attached when it is saved.
+ */
+export interface TicketsProps {
+  links: TicketLink[];
+  /** Attaches valid, not yet attached URLs; resolves to true once done. */
+  onAdd: (urls: string[]) => Promise<boolean>;
+  /** Opens the ticket in the system's browser. Absent until the link is saved. */
+  onOpen?: (link: TicketLink) => void;
+  onDelete: (link: TicketLink) => void;
+}
+
+/**
+ * Removing a row takes the focused × with it. This puts focus on the × now in its
+ * place (or the last one, or `fallback` when no row is left), so the keyboard
+ * carries on from where it was. `list` goes on the rows' parent; `mark` is called
+ * with the row's position as it is removed.
+ */
+function useFocusAfterRemoval(count: number, fallback: RefObject<HTMLElement | null>) {
+  const list = useRef<HTMLUListElement>(null);
+  const at = useRef(-1);
+  const before = useRef(count);
+  useEffect(() => {
+    if (count < before.current && at.current >= 0) {
+      const buttons = list.current?.querySelectorAll<HTMLElement>(".remove") ?? [];
+      (buttons[Math.min(at.current, buttons.length - 1)] ?? fallback.current)?.focus();
+    }
+    at.current = -1;
+    before.current = count;
+  }, [count, fallback]);
+  return { list, mark: (index: number) => void (at.current = index) };
+}
+
+/**
+ * A name edited where it stands. Enter and leaving the field save it; Escape first
+ * takes a half-typed change back. An emptied or refused name goes back to what it was.
+ */
+function EditableText(props: { value: string; label: string; className?: string; onSave: (text: string) => Promise<boolean> }) {
+  const [text, setText] = useState(props.value);
+  /** Escape took the typing back: the blur that follows must not save it. */
+  const undone = useRef(false);
+  // Follows what is saved, whoever saved it.
+  useEffect(() => setText(props.value), [props.value]);
+
+  async function save() {
+    if (undone.current) return;
+    const wanted = text.trim();
+    if (wanted === props.value || !wanted || !(await props.onSave(wanted))) setText(props.value);
+  }
+
+  return (
+    <input
+      className={props.className}
+      value={text}
+      aria-label={props.label}
+      onChange={(e) => {
+        undone.current = false;
+        setText(e.target.value);
+      }}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
+          e.preventDefault(); // saves here, and stays; it must not submit a form around it
+          void save();
+        }
+        // With nothing to take back, Escape is left to close the dialog.
+        if (e.key === "Escape" && text !== props.value) {
+          e.preventDefault();
+          undone.current = true;
+          setText(props.value);
+        }
+      }}
+    />
+  );
+}
+
+export function TaskDialog(props: {
+  initial: TaskInput;
+  goals: Goal[];
+  categories: Category[];
+  checklist?: ChecklistProps;
+  tickets?: TicketsProps;
+  /** A saved task's place on the board: `since` is the day it was completed, null while it is pending. */
+  done?: { since: string | null; list: string; onToggle: () => void };
+  /** The item or ticket last removed from this task, which can be put back. */
+  undo?: { text: string; onUndo: () => void };
+  onSave: (input: TaskInput) => void;
+  onDelete?: () => void;
+  /** Asked to close; `dirty` says there are edits that Save has not written. */
+  onClose: (dirty: boolean) => void;
+}) {
+  const [form, setForm] = useState(props.initial);
+  const set = (patch: Partial<TaskInput>) => setForm({ ...form, ...patch });
+  // On a new task, tickets and the checklist wait for Save too, so a change to either is an unsaved edit.
+  const waiting =
+    form.id === null
+      ? JSON.stringify([props.tickets?.links.map((l) => l.url), props.checklist?.items.map((i) => [i.title, i.done])])
+      : "";
+  const [waitingAtOpen] = useState(waiting);
+  const dirty = !sameFields(inOrder(form), inOrder(props.initial)) || waiting !== waitingAtOpen;
+  const close = () => props.onClose(dirty);
+  // Offer active goals, plus whatever goal the task is already linked to.
+  const goals = props.goals.filter((g) => g.status === "active" || g.id === props.initial.goal_id);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    props.onSave(form);
+  }
+
+  return (
+    <Modal title={form.id === null ? "New task" : "Task"} dirty={dirty} onClose={close}>
+      {/* data-save: the form Cmd/Ctrl+Enter submits, from anywhere in the dialog (see App's key handler). */}
+      <form data-save onSubmit={submit}>
+        <label>
+          Title
+          <input value={form.title} onChange={(e) => set({ title: e.target.value })} required />
+        </label>
+        <label>
+          Description
+          <textarea rows={3} value={form.description} onChange={(e) => set({ description: e.target.value })} />
+        </label>
+        <div className="fields">
+          <label>
+            Due date
+            <input
+              type="date"
+              value={form.due_date ?? ""}
+              onChange={(e) => set({ due_date: e.target.value || null })}
+            />
+          </label>
+          <label>
+            Priority
+            <select value={form.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+          <label>
+            List
+            <select value={form.status} onChange={(e) => set({ status: e.target.value as TaskStatus })}>
+              {COLUMNS.filter((c) => c.id !== "done").map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Goal
+            <select
+              value={form.goal_id ?? ""}
+              onChange={(e) => set({ goal_id: e.target.value ? Number(e.target.value) : null })}
+            >
+              <option value="">None</option>
+              {goals.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {props.categories.length > 0 && (
+          <div className="field">
+            Categories
+            <Chips
+              label="Categories"
+              categories={props.categories}
+              pressed={(c) => form.category_ids.includes(c.id)}
+              onToggle={(c) =>
+                set({
+                  category_ids: form.category_ids.includes(c.id)
+                    ? form.category_ids.filter((id) => id !== c.id)
+                    : [...form.category_ids, c.id],
+                })
+              }
+            />
+          </div>
+        )}
+        {/* Set apart from the fields above: on a saved task these are written at once, not by Save. */}
+        {/* Focusable from code only: somewhere for focus to rest when the control that had it goes. */}
+        <div className="instant" tabIndex={-1}>
+          <p className="hint">
+            {form.id === null
+              ? "Tickets and the checklist are saved with the task."
+              : "What is below is saved as you change it. The fields above wait for Save."}
+          </p>
+          {props.done && (
+            <p className="state">
+              {props.done.since && (
+                <span>
+                  Done since {props.done.since}. Reopening returns it to {props.done.list}.
+                </span>
+              )}
+              <button type="button" tabIndex={0} onClick={props.done.onToggle}>
+                {props.done.since ? "Reopen" : "Mark as done"}
+              </button>
+            </p>
+          )}
+          {props.tickets && <Tickets {...props.tickets} />}
+          {props.checklist && <Checklist {...props.checklist} />}
+          {props.undo && (
+            <p className="state" role="status">
+              <span>{props.undo.text}</span>
+              <button
+                type="button"
+                className="link"
+                tabIndex={0}
+                title="Put it back (⌘Z or Ctrl+Z)"
+                onClick={(e) => {
+                  e.currentTarget.closest<HTMLElement>(".instant")?.focus(); // this button is about to go
+                  props.undo!.onUndo();
+                }}
+              >
+                Undo
+              </button>
+            </p>
+          )}
+        </div>
+        <DialogButtons onDelete={props.onDelete} onClose={close} />
+      </form>
+    </Modal>
+  );
+}
+
+/** A task's fields with its categories in a fixed order: picking one off and on again is not an edit. */
+const inOrder = (input: TaskInput) => ({ ...input, category_ids: [...input.category_ids].sort() });
+
+/** Whether a form still holds what it was opened with. */
+function sameFields(a: object, b: object): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function Checklist({ items, onAdd, onToggle, onRename, onDelete }: ChecklistProps) {
+  const [text, setText] = useState("");
+  const add = useRef<HTMLInputElement>(null);
+  const removed = useFocusAfterRemoval(items.length, add);
+  const percent = items.length ? Math.round((items.filter((i) => i.done).length / items.length) * 100) : 0;
+
+  return (
+    <fieldset className="checklist">
+      <legend>Checklist</legend>
+      {items.length > 0 && (
+        <div className="checklist-progress">
+          <span className="percent">{percent}%</span>
+          <ProgressBar value={percent} />
+        </div>
+      )}
+      <ul ref={removed.list}>
+        {items.map((item, i) => (
+          <li key={item.id} className={item.done ? "done" : undefined}>
+            <input
+              type="checkbox"
+              tabIndex={0}
+              aria-label={`Done: ${item.title}`}
+              checked={item.done}
+              onChange={() => onToggle(item)}
+            />
+            <EditableText className="item" value={item.title} label="Checklist item" onSave={(title) => onRename(item, title)} />
+            <button
+              type="button"
+              className="remove"
+              tabIndex={0}
+              aria-label={`Remove "${item.title}"`}
+              onClick={() => {
+                removed.mark(i);
+                onDelete(item);
+              }}
+            >
+              ×
+            </button>
+          </li>
+        ))}
+      </ul>
+      <input
+        ref={add}
+        value={text}
+        placeholder="Add an item…"
+        aria-label="Add a checklist item"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          // Plain Enter adds the item; it must not submit the task form around it.
+          if (e.key !== "Enter" || e.metaKey || e.ctrlKey) return;
+          e.preventDefault();
+          if (!text.trim()) return;
+          onAdd(text);
+          setText("");
+        }}
+      />
+    </fieldset>
+  );
+}
+
+/** The words of a pasted or typed line, when every one of them is a Linear ticket link. */
+function ticketUrls(text: string): string[] | null {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.every((w) => linearTicket(w) !== null) ? words : null;
+}
+
+/**
+ * Attached tickets show as their id only; the id is the link. Pasting a link
+ * attaches it at once (several at a time too); typing one enables the button,
+ * which names the ticket it is about to attach.
+ */
+function Tickets({ links, onAdd, onOpen, onDelete }: TicketsProps) {
+  const [text, setText] = useState("");
+  const [note, setNote] = useState<{ error: boolean; text: string } | null>(null);
+  /** The ticket just attached, so its chip can announce itself. */
+  const [fresh, setFresh] = useState<string[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+  const removed = useFocusAfterRemoval(links.length, input);
+  const ready = ticketUrls(text);
+
+  async function attach(from: string) {
+    const urls = ticketUrls(from);
+    if (!urls) {
+      setNote({ error: true, text: "That is not a Linear ticket link. It should look like https://linear.app/…/issue/ABC-123" });
+      return;
+    }
+    const have = new Set(links.map((l) => l.ticket));
+    const repeated: string[] = [];
+    const wanted = urls.filter((url) => {
+      const ticket = linearTicket(url)!;
+      if (have.has(ticket)) return repeated.push(ticket), false;
+      return have.add(ticket), true;
+    });
+    const already = repeated.length > 0 ? { error: false, text: `${[...new Set(repeated)].join(", ")} is already attached.` } : null;
+    if (wanted.length > 0 && !(await onAdd(wanted))) return; // the app shows why; the text stays to be fixed
+    setFresh(wanted.map((url) => linearTicket(url)!));
+    setText("");
+    setNote(already);
+    input.current?.focus();
+  }
+
+  return (
+    <fieldset className="tickets">
+      <legend>Linear tickets</legend>
+      {links.length > 0 && (
+        <ul ref={removed.list}>
+          {links.map((link, i) => (
+            <li key={link.id} className={fresh.includes(link.ticket) ? "fresh" : undefined}>
+              {onOpen ? (
+                <button type="button" className="link" tabIndex={0} title={`Open in your browser\n${link.url}`} onClick={() => onOpen(link)}>
+                  {link.ticket}
+                </button>
+              ) : (
+                <span title={link.url}>{link.ticket}</span>
+              )}
+              <button
+                type="button"
+                className="remove"
+                tabIndex={0}
+                aria-label={`Remove ${link.ticket}`}
+                onClick={() => {
+                  removed.mark(i);
+                  onDelete(link);
+                }}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="add">
+        <input
+          ref={input}
+          value={text}
+          placeholder="Paste a Linear ticket link…"
+          aria-label="Add a Linear ticket link"
+          aria-invalid={note?.error ?? false}
+          onChange={(e) => {
+            setText(e.target.value);
+            setNote(null);
+          }}
+          onPaste={(e) => {
+            // A pasted link needs no further step, unless it is being pasted into other text.
+            const pasted = e.clipboardData.getData("text");
+            const replacesAll = e.currentTarget.selectionEnd! - e.currentTarget.selectionStart! === text.length;
+            if (!replacesAll || !ticketUrls(pasted)) return;
+            e.preventDefault();
+            void attach(pasted);
+          }}
+          onKeyDown={(e) => {
+            // Plain Enter attaches the link; it must not submit the task form around it.
+            if (e.key !== "Enter" || e.metaKey || e.ctrlKey) return;
+            e.preventDefault();
+            if (text.trim()) void attach(text);
+          }}
+        />
+        <button type="button" tabIndex={0} disabled={!ready} onClick={() => void attach(text)}>
+          {ready ? `Attach ${ready.map(linearTicket).join(", ")}` : "Attach"}
+        </button>
+      </div>
+      <p className={note?.error ? "hint error-text" : "hint"} role="status">
+        {note?.text}
+      </p>
+    </fieldset>
+  );
+}
+
+export function GoalDialog(props: {
+  initial: GoalInput;
+  /** The saved goal, when there is one, for its task counts. */
+  goal?: Goal;
+  onSave: (input: GoalInput) => void;
+  onDelete?: () => void;
+  /** Asked to close; `dirty` says there are edits that Save has not written. */
+  onClose: (dirty: boolean) => void;
+}) {
+  const [form, setForm] = useState(props.initial);
+  const set = (patch: Partial<GoalInput>) => setForm({ ...form, ...patch });
+  const dirty = !sameFields(form, props.initial);
+  const close = () => props.onClose(dirty);
+
+  const fromTasks = props.goal ? (goalProgress({ ...props.goal, progress: null }) ?? 0) : 0;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    props.onSave(form);
+  }
+
+  return (
+    <Modal title={form.id === null ? "New goal" : "Goal"} dirty={dirty} onClose={close}>
+      <form data-save onSubmit={submit}>
+        <label>
+          Title
+          <input value={form.title} onChange={(e) => set({ title: e.target.value })} required />
+        </label>
+        <label>
+          Description
+          <textarea rows={3} value={form.description} onChange={(e) => set({ description: e.target.value })} />
+        </label>
+        <div className="fields">
+          <label>
+            Target date
+            <input
+              type="date"
+              value={form.target_date ?? ""}
+              onChange={(e) => set({ target_date: e.target.value || null })}
+            />
+          </label>
+          <label>
+            Status
+            <select value={form.status} onChange={(e) => set({ status: e.target.value as GoalStatus })}>
+              <option value="active">Active</option>
+              <option value="completed">Completed</option>
+              <option value="archived">Archived</option>
+            </select>
+          </label>
+        </div>
+        {props.goal && props.goal.task_total > 0 && (
+          <p className="goal-facts">
+            {props.goal.task_done} of {props.goal.task_total} tasks done
+            {form.progress === null && (
+              <>
+                <ProgressBar value={fromTasks} />
+                <span className="percent">{fromTasks}%</span>
+              </>
+            )}
+          </p>
+        )}
+        <label className="inline">
+          <input
+            type="checkbox"
+            tabIndex={0}
+            checked={form.progress !== null}
+            onChange={(e) => set({ progress: e.target.checked ? 0 : null })}
+          />
+          Set progress by hand instead of from linked tasks
+        </label>
+        {form.progress !== null && (
+          <label className="inline">
+            <input
+              type="range"
+              tabIndex={0}
+              min={0}
+              max={100}
+              step={5}
+              value={form.progress}
+              onChange={(e) => set({ progress: Number(e.target.value) })}
+              aria-label="Progress"
+            />
+            <span className="percent">{form.progress}%</span>
+          </label>
+        )}
+        <DialogButtons onDelete={props.onDelete} onClose={close} />
+      </form>
+    </Modal>
+  );
+}
+
+/** Categories are saved as they are edited, like checklist items; there is no Save button. */
+export function CategoriesDialog(props: {
+  categories: Category[];
+  /** The colour a new category starts with. */
+  nextColor: string;
+  onSave: (input: CategoryInput) => Promise<boolean>;
+  onDelete: (category: Category) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState("");
+  // The dialog would otherwise open with the first category's name selected for renaming.
+  const fresh = useRef<HTMLInputElement>(null);
+  useEffect(() => fresh.current?.focus(), []);
+  const removed = useFocusAfterRemoval(props.categories.length, fresh);
+
+  return (
+    <Modal title="Categories" onClose={props.onClose}>
+      {props.categories.length === 0 && <p className="empty">No categories yet.</p>}
+      <ul className="categories" ref={removed.list}>
+        {props.categories.map((c, i) => (
+          <CategoryRow
+            key={c.id}
+            category={c}
+            onSave={props.onSave}
+            onDelete={() => {
+              removed.mark(i);
+              props.onDelete(c);
+            }}
+          />
+        ))}
+      </ul>
+      <form
+        className="composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!name.trim()) return;
+          void props.onSave({ id: null, name, color: props.nextColor }).then((saved) => saved && setName(""));
+        }}
+      >
+        <input
+          ref={fresh}
+          value={name}
+          placeholder="New category…"
+          aria-label="New category name"
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button type="submit" tabIndex={0}>
+          Add
+        </button>
+      </form>
+      <div className="buttons">
+        <span className="spacer" />
+        <button type="button" tabIndex={0} onClick={props.onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function CategoryRow(props: { category: Category; onSave: (input: CategoryInput) => Promise<boolean>; onDelete: () => void }) {
+  const { category } = props;
+
+  return (
+    <li>
+      <EditableText value={category.name} label="Category name" onSave={(name) => props.onSave({ ...category, name })} />
+      {/* One tab stop, on the colour in use; ← → move along the row. */}
+      <span className="swatches" role="group" aria-label={`Colour of ${category.name}`} onKeyDown={roveKeys}>
+        {COLORS.map((color) => (
+          <button
+            key={color}
+            type="button"
+            className="swatch"
+            data-color={color}
+            aria-label={color}
+            aria-pressed={color === category.color}
+            tabIndex={color === category.color ? 0 : -1}
+            onClick={() => void props.onSave({ ...category, color })}
+          />
+        ))}
+      </span>
+      <button type="button" className="remove" tabIndex={0} aria-label={`Delete ${category.name}`} onClick={props.onDelete}>
+        ×
+      </button>
+    </li>
+  );
+}
+
+function DialogButtons(props: { onDelete?: () => void; onClose: () => void }) {
+  return (
+    <div className="buttons">
+      {props.onDelete && (
+        <button type="button" className="danger" tabIndex={0} onClick={props.onDelete}>
+          Delete
+        </button>
+      )}
+      <span className="spacer" />
+      <button type="button" tabIndex={0} onClick={props.onClose}>
+        Cancel
+      </button>
+      <button type="submit" className="primary" tabIndex={0}>
+        Save
+      </button>
+    </div>
+  );
+}
+
+/** A question asked before something is lost. The buttons name what each one does. */
+export function ConfirmDialog(props: {
+  title: string;
+  message: string;
+  /** The button that goes ahead, e.g. "Delete". */
+  action: string;
+  /** The button that backs out; "Cancel" unless said otherwise. */
+  back?: string;
+  /** Which button Enter presses when the question appears; the one that goes ahead unless said otherwise. */
+  focus?: "action" | "back";
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const first = useRef<HTMLButtonElement>(null);
+  const [busy, setBusy] = useState(false); // a second press must not repeat the action
+  useEffect(() => first.current?.focus(), []);
+  const onBack = props.focus === "back";
+  return (
+    <Modal title={props.title} onClose={props.onClose}>
+      <p>{props.message}</p>
+      {/* ← → move between the two answers, as Tab does. */}
+      <div className="buttons" onKeyDown={roveKeys}>
+        <span className="spacer" />
+        <button type="button" tabIndex={0} ref={onBack ? first : undefined} onClick={props.onClose}>
+          {props.back ?? "Cancel"}
+        </button>
+        <button
+          type="button"
+          className="danger"
+          tabIndex={0}
+          ref={onBack ? undefined : first}
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            props.onConfirm();
+          }}
+        >
+          {props.action}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+const SHORTCUTS: [string, string][] = [
+  ["1 2", "Dashboard, Goals"],
+  ["N", "Add a task to the Inbox (Enter saves, Shift+Enter opens details)"],
+  ["/", "Search tasks: text, or a Linear ticket by id or number (ENG-123, 123). Enter or ↓ goes to the results"],
+  ["O", "Open the selected task's Linear ticket in the browser (the one a search matched, else its first)"],
+  ["C", "Category filter (← → between categories, Space to pick)"],
+  ["G", "New goal"],
+  ["J K or ↓ ↑", "Move between cards"],
+  ["H L or ← →", "Move between columns"],
+  ["Shift + ← → (or H L)", "Move the selected task to the next column"],
+  ["X or Space", "Complete or reopen the selected task"],
+  ["Enter or E", "Open the task / open the goal's board (E for its details)"],
+  ["Backspace or Delete", "Delete the selected task at once, or the selected goal after asking"],
+  ["⌘/Ctrl + Z", "Undo the last removal: a deleted task, or in a task's details its checklist item or ticket. Again for the one before"],
+  ["Esc", "Leave a field, dismiss an error, clear the search, close a dialog, go back"],
+  ["Tab", "Every button and checkbox; ← → within chips, colours, tabs and a question's two answers"],
+  ["⌘/Ctrl + Enter", "Save from inside a dialog"],
+  ["T", "Switch theme (system, light, dark)"],
+  ["?", "Show this help"],
+];
+
+export function HelpDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal title="Keyboard shortcuts" onClose={onClose}>
+      <dl className="shortcuts">
+        {SHORTCUTS.map(([keys, what]) => (
+          <div key={keys}>
+            <dt>{keys}</dt>
+            <dd>{what}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="hint">
+        Quick add understands <code>@today</code> <code>@tomorrow</code> <code>@fri</code>{" "}
+        <code>@2026-03-01</code> for the due date, <code>!high</code> <code>!low</code> for priority and{" "}
+        <code>#name</code> for a category (a new name creates one; several are fine). A pasted Linear ticket link is attached to the
+        task.
+      </p>
+      <div className="buttons">
+        <span className="spacer" />
+        <button type="button" tabIndex={0} onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}

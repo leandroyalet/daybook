@@ -1,0 +1,969 @@
+:root {
+  color-scheme: light;
+  --bg: #f7f7f8;
+  --surface: #ffffff;
+  --column: #e8e8ed;
+  --shadow: rgba(0, 0, 0, 0.14);
+  --hover: #efeff1;
+  --text: #1d1d1f;
+  --muted: #63636a;
+  --border: #dedee3;
+  --accent: #3b5bdb;
+  --on-accent: #ffffff;
+  --danger: #c0392b;
+  /* Category colours. On a light surface they are deep enough to read as a thin strip (3:1 or better). */
+  --green: #1f9d68;
+  --blue: #0c66e4;
+  --orange: #d2670a;
+  --purple: #6e5dc6;
+  --yellow: #9a7400;
+  --sky: #1b8a99;
+  --red: #c9372c;
+  --lime: #5b7f24;
+  --pink: #b8478c;
+  --gray: #626f86;
+}
+
+/* Dark values are listed twice: once for "follow the system", once for an explicit choice. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #1b1b1d;
+    --surface: #252528;
+    --column: #0f0f11;
+    --shadow: rgba(0, 0, 0, 0.5);
+    --hover: #303034;
+    --text: #ededee;
+    --muted: #9a9aa2;
+    --border: #3a3a3f;
+    --accent: #8ea2ff;
+    --on-accent: #14141a;
+    --danger: #ff7b6b;
+    --green: #4bce97;
+    --blue: #579dff;
+    --orange: #faa53d;
+    --purple: #9f8fef;
+    --yellow: #e2b203;
+    --sky: #60c6d2;
+    --red: #f87462;
+    --lime: #94c748;
+    --pink: #e774bb;
+    --gray: #8c9bab;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1b1b1d;
+  --surface: #252528;
+  --column: #0f0f11;
+  --shadow: rgba(0, 0, 0, 0.5);
+  --hover: #303034;
+  --text: #ededee;
+  --muted: #9a9aa2;
+  --border: #3a3a3f;
+  --accent: #8ea2ff;
+  --on-accent: #14141a;
+  --danger: #ff7b6b;
+  --green: #4bce97;
+  --blue: #579dff;
+  --orange: #faa53d;
+  --purple: #9f8fef;
+  --yellow: #e2b203;
+  --sky: #60c6d2;
+  --red: #f87462;
+  --lime: #94c748;
+  --pink: #e774bb;
+  --gray: #8c9bab;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+}
+
+h2,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+h2 {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+/* ---- controls ---- */
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+button:hover {
+  background: var(--hover);
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+button.danger {
+  color: var(--danger);
+}
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+}
+button.link:hover {
+  text-decoration: underline;
+}
+
+input,
+select,
+textarea {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  min-width: 0;
+}
+input,
+textarea {
+  caret-color: var(--accent);
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+textarea {
+  resize: vertical;
+}
+input[type="checkbox"],
+input[type="range"] {
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+code {
+  font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--hover);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+/* ---- layout ---- */
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+nav {
+  display: flex;
+  gap: 2px;
+}
+nav button {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+nav button[aria-current="page"] {
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.quick {
+  flex: 1;
+  display: flex;
+  min-width: 80px;
+}
+.quick input {
+  flex: 1;
+  background: var(--bg);
+}
+
+main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 0 0;
+}
+main > * {
+  flex: none;
+  margin-left: 16px;
+  margin-right: 16px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+/* Whatever comes last (New goal, Categories) sits at the far end. */
+.toolbar > :last-child {
+  margin-left: auto;
+}
+
+.search {
+  flex: 0 1 240px;
+  min-width: 120px;
+}
+.found {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.goal-title {
+  min-width: 0;
+  border: none;
+  background: none;
+  padding: 2px 6px;
+  font-size: 16px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- categories ---- */
+
+/* The stored colour names. Anything carrying data-color gets its paint from --label;
+   the values are theme tokens, since a strip needs a deeper colour on white than on dark. */
+[data-color="green"] { --label: var(--green); }
+[data-color="blue"] { --label: var(--blue); }
+[data-color="orange"] { --label: var(--orange); }
+[data-color="purple"] { --label: var(--purple); }
+[data-color="yellow"] { --label: var(--yellow); }
+[data-color="sky"] { --label: var(--sky); }
+[data-color="red"] { --label: var(--red); }
+[data-color="lime"] { --label: var(--lime); }
+[data-color="pink"] { --label: var(--pink); }
+[data-color="gray"] { --label: var(--gray); }
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 12px;
+  padding: 1px 10px 1px 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.chip::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--label);
+}
+.chip[aria-pressed="true"] {
+  border-color: var(--label);
+  background: color-mix(in srgb, var(--label) 20%, var(--surface));
+  color: var(--text);
+}
+.chip[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--label) 30%, var(--surface));
+}
+
+.tabs {
+  display: flex;
+}
+.tabs button {
+  border-radius: 0;
+  margin-left: -1px;
+  color: var(--muted);
+}
+.tabs button:first-child {
+  border-radius: 6px 0 0 6px;
+  margin-left: 0;
+}
+.tabs button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---- board ---- */
+
+/* Columns sit side by side and the board scrolls sideways; each column scrolls its own cards. */
+main > .board {
+  flex: 1;
+  min-height: 0;
+  /* Room above the columns for the drop ring, which the scroll box would otherwise clip. */
+  margin: -4px 0 0;
+  padding: 4px 16px 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  overflow-x: auto;
+}
+
+/* Five columns share the window; below a readable width the board scrolls instead. */
+.column {
+  flex: 1 1 0;
+  min-width: 164px;
+  max-width: 320px;
+  min-height: 96px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 8px 8px;
+  border-radius: 12px;
+  background: var(--column);
+}
+/* The column a dragged card is over: tinted with the accent colour and softly ringed. */
+.column {
+  transition: background-color 150ms, box-shadow 150ms;
+}
+.column.drop {
+  background: color-mix(in srgb, var(--accent) 14%, var(--column));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* Motion. Cards are named for view transitions, so when the board changes the
+   browser slides each one to its new place and fades cards in and out. The
+   page itself is left alone. */
+::view-transition-group(*) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+.card {
+  transition: opacity 120ms, box-shadow 120ms;
+}
+.card.dragging {
+  opacity: 0.35;
+}
+/* The tilted copy of a card that follows the pointer while dragging (see tiltedCopy). */
+.drag-ghost {
+  position: fixed;
+  top: -1000px;
+  left: -1000px;
+  padding: 16px;
+  pointer-events: none;
+}
+.drag-ghost .card {
+  display: block;
+  transform: rotate(4deg);
+  outline: none;
+  box-shadow: 0 8px 16px var(--shadow);
+}
+
+.column-title {
+  flex: none;
+  margin: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.count {
+  margin-left: 6px;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Cards carry no dates, so a column says how many of its tasks are late. */
+.overdue {
+  margin-left: 8px;
+  font-weight: 400;
+  font-size: 12px;
+  /* A shade darker than --danger, which is tuned for the white surface, not the column. */
+  color: color-mix(in srgb, var(--danger) 85%, var(--text));
+}
+
+.cards {
+  list-style: none;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* Room for the cards' shadow and focus ring, which the scroll box would otherwise clip. */
+  margin: -3px;
+  padding: 3px;
+}
+
+.card {
+  flex: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 1px 1px var(--shadow);
+  cursor: pointer;
+}
+.card[draggable="true"] {
+  -webkit-user-drag: element;
+}
+.card:hover,
+.card:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.card:hover:not(:focus) {
+  outline-color: var(--border);
+}
+
+/* Each category, as a strip of its colour. Its name is the tooltip. */
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.label {
+  width: 40px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--label);
+}
+.card-title {
+  display: block;
+  overflow-wrap: anywhere;
+}
+/* Only while searching: the ticket ids the search matched. */
+.card-tickets {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.card.done .card-title {
+  color: var(--muted);
+}
+
+.goal-grid {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  /* Room for the cards' shadow and focus ring, as in .cards. */
+  margin-top: -3px;
+  padding: 3px 3px 16px;
+}
+main > .goal-grid {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-left: 13px;
+  margin-right: 13px;
+}
+.goal-grid .card {
+  padding: 14px 12px;
+  font-weight: 600;
+}
+
+button.ghost {
+  flex: none;
+  border: none;
+  background: none;
+  padding: 6px;
+  text-align: left;
+  color: var(--muted);
+}
+button.ghost:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.composer {
+  flex: none;
+  display: flex;
+}
+.composer input {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+dialog .composer {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.categories {
+  list-style: none;
+}
+.categories li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.categories li > input {
+  flex: 1;
+}
+.swatches {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+.swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--label);
+}
+.swatch:hover {
+  background: var(--label);
+  transform: scale(1.2);
+}
+.swatch[aria-pressed="true"] {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Focus on the colour in use: the ring turns to the focus colour and the dot goes hollow. */
+.swatch[aria-pressed="true"]:focus-visible {
+  box-shadow: inset 0 0 0 3px var(--surface);
+}
+.categories .remove {
+  flex: none;
+  width: 28px;
+  border: none;
+  background: none;
+  color: var(--muted);
+}
+.categories .remove:hover {
+  color: var(--danger);
+}
+
+.progress {
+  flex: none;
+  display: inline-block;
+  width: 72px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.percent {
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.empty,
+.hint {
+  color: var(--muted);
+}
+.hint {
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+.goal-facts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* One place for word from the app: a passing notice, or an error to dismiss. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px var(--shadow);
+  padding: 8px 14px;
+}
+.toast .link {
+  margin-left: 12px;
+  text-decoration: underline; /* told apart from the words beside it by more than colour */
+}
+.toolbar .goal-facts {
+  flex: none;
+  margin: 0;
+}
+.toast.error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* ---- dialogs ---- */
+
+dialog {
+  width: min(520px, calc(100vw - 32px));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 18px;
+}
+dialog p {
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+dialog h2 {
+  font-size: 15px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+  margin-bottom: 12px;
+}
+dialog .hint {
+  margin: 12px 0 0;
+  line-height: 1.9;
+}
+/* What went wrong with the last change, at the top of the dialog it happened in. */
+.dialog-error {
+  margin-bottom: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  color: var(--danger);
+}
+/* The part of a task that is saved as it changes, set apart from the fields that wait for Save. */
+.instant {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.instant > .hint:first-child {
+  margin: 0 0 8px;
+  line-height: inherit;
+}
+.instant > fieldset + fieldset {
+  margin-top: 12px;
+}
+.instant:focus {
+  outline: none; /* only ever focused from code, as a resting place */
+}
+/* A line of status with the one thing to do about it. */
+.state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.state > span {
+  min-width: 0;
+  color: var(--muted);
+}
+.instant > fieldset + .state {
+  margin: 10px 0 0;
+}
+
+.checklist {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.checklist legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.checklist-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.checklist-progress .percent {
+  min-width: 0;
+}
+.checklist-progress .progress {
+  flex: 1;
+}
+.checklist ul {
+  list-style: none;
+}
+.checklist li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
+}
+.checklist li:hover {
+  background: var(--hover);
+}
+.checklist li input[type="checkbox"] {
+  flex: none;
+  margin: 3px 0 0;
+}
+/* An item's text is a field that reads as text until it is pointed at or edited. */
+.checklist li .item {
+  flex: 1;
+  min-width: 0;
+  margin: -1px 0;
+  padding: 0 4px;
+  border-color: transparent;
+  background: none;
+  text-overflow: ellipsis;
+}
+.checklist li .item:hover {
+  border-color: var(--border);
+}
+.checklist li .item:focus {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.checklist li.done .item:not(:focus) {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.checklist .remove {
+  flex: none;
+  border: none;
+  background: none;
+  padding: 0 4px;
+  color: var(--muted);
+}
+.checklist .remove:hover {
+  color: var(--danger);
+}
+.checklist > input {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.tickets {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.tickets legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.tickets ul {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tickets li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.tickets li > span {
+  padding-right: 2px;
+}
+.tickets .link {
+  cursor: pointer;
+}
+/* A ticket that was just attached draws the eye for a moment. */
+.tickets li.fresh {
+  animation: ticket-in 900ms ease-out;
+}
+@keyframes ticket-in {
+  from {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tickets li.fresh {
+    animation: none;
+  }
+}
+.tickets .remove {
+  border: none;
+  background: none;
+  padding: 0 4px;
+  color: var(--muted);
+}
+.tickets .remove:hover {
+  color: var(--danger);
+}
+.tickets .add {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.tickets .add input {
+  flex: 1;
+}
+.tickets .add input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.tickets .add button:disabled {
+  color: var(--muted);
+  opacity: 0.6;
+}
+.tickets .add button:disabled:hover {
+  background: var(--surface);
+}
+/* Always there, so a message does not make the dialog jump. */
+.tickets .hint {
+  min-height: 1.9em;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.tickets .hint.error-text {
+  color: var(--danger);
+}
+
+form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+form label > * {
+  font-size: 14px;
+  color: var(--text);
+}
+/* A labelled group that is not one control, e.g. a task's category chips. */
+form .field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* In WebKit a select's long selected text spills past its box and makes the dialog scroll. */
+select {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+form label.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+form label.inline input[type="range"] {
+  flex: 1;
+}
+.fields {
+  display: grid;
+  /* minmax(0, …) lets a column shrink below its content, e.g. a long goal title in a select. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 12px;
+}
+
+.buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.spacer {
+  flex: 1;
+}
+
+.shortcuts > div {
+  display: flex;
+  gap: 12px;
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+.shortcuts > div:first-child {
+  border-top: none;
+}
+.shortcuts dt {
+  flex: none;
+  width: 120px;
+  font-weight: 600;
+}
+.shortcuts dd {
+  color: var(--muted);
+}

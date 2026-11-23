@@ -1,0 +1,211 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod db;
+
+use std::sync::Mutex;
+
+use db::{Category, CategoryInput, ChecklistItem, Db, Goal, GoalInput, Task, TaskInput, TicketLink};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, State, WindowEvent};
+
+type Store<'a> = State<'a, Mutex<Db>>;
+
+/// Runs `f` against the database and turns any error into a message the UI can show.
+fn with_db<T>(store: &Store, f: impl FnOnce(&mut Db) -> db::Result<T>) -> Result<T, String> {
+    let mut db = store.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    f(&mut db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_tasks(store: Store) -> Result<Vec<Task>, String> {
+    with_db(&store, |db| db.list_tasks())
+}
+
+#[tauri::command]
+fn save_task(store: Store, input: TaskInput) -> Result<Task, String> {
+    with_db(&store, |db| db.save_task(input))
+}
+
+#[tauri::command]
+fn set_task_completed(store: Store, id: i64, completed: bool) -> Result<Task, String> {
+    with_db(&store, |db| db.set_task_completed(id, completed))
+}
+
+#[tauri::command]
+fn set_task_status(store: Store, id: i64, status: String) -> Result<Task, String> {
+    with_db(&store, |db| db.set_task_status(id, &status))
+}
+
+#[tauri::command]
+fn delete_task(store: Store, id: i64) -> Result<(), String> {
+    with_db(&store, |db| db.delete_task(id))
+}
+
+#[tauri::command]
+fn restore_task(store: Store, task: Task) -> Result<Task, String> {
+    with_db(&store, |db| db.restore_task(task))
+}
+
+#[tauri::command]
+fn add_checklist_item(store: Store, task_id: i64, title: String) -> Result<Task, String> {
+    with_db(&store, |db| db.add_checklist_item(task_id, &title))
+}
+
+#[tauri::command]
+fn set_checklist_item_done(store: Store, id: i64, done: bool) -> Result<Task, String> {
+    with_db(&store, |db| db.set_checklist_item_done(id, done))
+}
+
+#[tauri::command]
+fn delete_checklist_item(store: Store, id: i64) -> Result<Task, String> {
+    with_db(&store, |db| db.delete_checklist_item(id))
+}
+
+#[tauri::command]
+fn set_checklist_item_title(store: Store, id: i64, title: String) -> Result<Task, String> {
+    with_db(&store, |db| db.set_checklist_item_title(id, &title))
+}
+
+#[tauri::command]
+fn restore_checklist_item(store: Store, item: ChecklistItem) -> Result<Task, String> {
+    with_db(&store, |db| db.restore_checklist_item(item))
+}
+
+#[tauri::command]
+fn restore_ticket_link(store: Store, link: TicketLink) -> Result<Task, String> {
+    with_db(&store, |db| db.restore_ticket_link(link))
+}
+
+#[tauri::command]
+fn add_ticket_link(store: Store, task_id: i64, url: String) -> Result<Task, String> {
+    with_db(&store, |db| db.add_ticket_link(task_id, &url))
+}
+
+#[tauri::command]
+fn delete_ticket_link(store: Store, id: i64) -> Result<Task, String> {
+    with_db(&store, |db| db.delete_ticket_link(id))
+}
+
+/// Opens the ticket in the system's default browser. It takes the link's id, not
+/// an address, so the UI can only ever open a stored (and so validated) Linear URL.
+#[tauri::command]
+fn open_ticket_link(store: Store, id: i64) -> Result<(), String> {
+    let url = with_db(&store, |db| db.ticket_link_url(id))?;
+    open::that_detached(&url).map_err(|e| format!("Could not open {url}: {e}"))
+}
+
+#[tauri::command]
+fn list_categories(store: Store) -> Result<Vec<Category>, String> {
+    with_db(&store, |db| db.list_categories())
+}
+
+#[tauri::command]
+fn save_category(store: Store, input: CategoryInput) -> Result<Category, String> {
+    with_db(&store, |db| db.save_category(input))
+}
+
+#[tauri::command]
+fn delete_category(store: Store, id: i64) -> Result<(), String> {
+    with_db(&store, |db| db.delete_category(id))
+}
+
+#[tauri::command]
+fn list_goals(store: Store) -> Result<Vec<Goal>, String> {
+    with_db(&store, |db| db.list_goals())
+}
+
+#[tauri::command]
+fn save_goal(store: Store, input: GoalInput) -> Result<Goal, String> {
+    with_db(&store, |db| db.save_goal(input))
+}
+
+#[tauri::command]
+fn delete_goal(store: Store, id: i64) -> Result<(), String> {
+    with_db(&store, |db| db.delete_goal(id))
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// Tray icon with a small menu. "Close" here is the only way to really quit;
+/// the window's close button just hides the window.
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Show Daybook", true, None::<&str>)?;
+    let close = MenuItem::with_id(app, "close", "Close", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &close])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("Daybook")
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => show_window(app),
+            "close" => app.exit(0),
+            _ => {}
+        });
+    // macOS menu bars use monochrome "template" icons that adapt to light and dark.
+    #[cfg(target_os = "macos")]
+    {
+        tray = tray.icon(tauri::include_image!("icons/tray-macos.png")).icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let dir = app.path().app_local_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let db = Db::open(&dir.join("daybook.db"))?;
+            app.manage(Mutex::new(db));
+            build_tray(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_tasks,
+            save_task,
+            set_task_completed,
+            set_task_status,
+            delete_task,
+            restore_task,
+            add_checklist_item,
+            set_checklist_item_done,
+            delete_checklist_item,
+            set_checklist_item_title,
+            restore_checklist_item,
+            restore_ticket_link,
+            add_ticket_link,
+            delete_ticket_link,
+            open_ticket_link,
+            list_categories,
+            save_category,
+            delete_category,
+            list_goals,
+            save_goal,
+            delete_goal,
+        ])
+        .build(tauri::generate_context!())
+        .expect("failed to start Daybook")
+        .run(|_app, _event| {
+            // Clicking the Dock icon brings a hidden window back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_window(_app);
+            }
+        });
+}
