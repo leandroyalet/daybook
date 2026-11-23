@@ -78,6 +78,25 @@
 
 * {
   box-sizing: border-box;
+  /* Thin scrollbars everywhere something scrolls: the board, a column, a dialog. */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 55%, transparent) transparent;
+}
+
+/* Web views too old for the two properties above get the same look the older way. */
+@supports not (scrollbar-width: thin) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--muted) 55%, transparent);
+  }
 }
 
 html,
