@@ -8,5 +8,6 @@ src-tauri/gen
 .agents
 .claude
 .codex
+.envrc
 .opencode
 .impeccable
