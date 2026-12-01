@@ -114,6 +114,9 @@ export const listGoals = () => invoke<Goal[]>("list_goals");
 export const saveGoal = (input: GoalInput) => invoke<Goal>("save_goal", { input });
 export const deleteGoal = (id: number) => invoke<void>("delete_goal", { id });
 
+/** Opens a web link from a description in the system's browser. Anything but http(s) is refused. */
+export const openLink = (url: string) => invoke<void>("open_link", { url });
+
 /** Starts moving the window with the pointer, as dragging a title bar would. */
 export const dragWindow = () => getCurrentWindow().startDragging();
 /** Whether the window fills the screen; on macOS its close, minimise and zoom buttons are then hidden. */

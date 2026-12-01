@@ -100,6 +100,24 @@ fn open_ticket_link(store: Store, id: i64) -> Result<(), String> {
     open::that_detached(&url).map_err(|e| format!("Could not open {url}: {e}"))
 }
 
+/// Whether this is a plain web address. Links in descriptions are typed freely, so this
+/// is checked here as well as in the UI: nothing but http(s) is handed to the system to open.
+fn is_web_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://"))
+        && url.len() <= 2048
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"' | '\\'))
+}
+
+/// Opens a link from a description in the system's default browser.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    if !is_web_url(&url) {
+        return Err("Only web links (http or https) can be opened.".into());
+    }
+    open::that_detached(&url).map_err(|e| format!("Could not open {url}: {e}"))
+}
+
 #[tauri::command]
 fn list_categories(store: Store) -> Result<Vec<Category>, String> {
     with_db(&store, |db| db.list_categories())
@@ -198,6 +216,7 @@ fn main() {
             add_ticket_link,
             delete_ticket_link,
             open_ticket_link,
+            open_link,
             list_categories,
             save_category,
             delete_category,
@@ -214,4 +233,19 @@ fn main() {
                 show_window(_app);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_web_url;
+
+    #[test]
+    fn opens_web_addresses_only() {
+        assert!(is_web_url("https://linear.app/acme/issue/ENG-1"));
+        assert!(is_web_url("HTTP://example.com/a?b=1#c"));
+        for bad in ["", "example.com", "file:///etc/passwd", "javascript:alert(1)", "https://a b", "https://a\nb", "https://a\"b"] {
+            assert!(!is_web_url(bad), "{bad} should be refused");
+        }
+        assert!(!is_web_url(&format!("https://{}", "a".repeat(2050))));
+    }
 }

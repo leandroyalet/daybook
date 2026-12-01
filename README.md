@@ -51,6 +51,11 @@ columns, and a task changes status by being **dragged to another column**:
   them in the task's details. Manage them with the Categories button; click a
   category above the board to show only its tasks. Deleting one asks first and
   says how many tasks carry it.
+- A task's or goal's **description is Markdown**: headings, **bold**,
+  *italic*, `code` and code blocks, lists, quotes, rules and links. One
+  with something in it opens as it reads; **Edit** (or a click, or Enter on
+  it) shows its text and **Preview** shows it rendered again. A link opens
+  in the system's browser, and only `http(s)` addresses become links.
 - Closing a task or goal with **unsaved edits** (Esc, Cancel or a click
   outside) asks before discarding them.
 - **Deleting a task** happens at once, and **Undo** (`Cmd/Ctrl+Z`, or the

@@ -1,7 +1,9 @@
-import { Children, createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { Children, createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { dragWindow } from "./api.ts";
 import type { Category, Goal, Task } from "./api.ts";
+import { parseMarkdown } from "./lib/markdown.ts";
+import type { Block, Inline } from "./lib/markdown.ts";
 
 /** What cards can ask the app to do. Keyboard shortcuts in App call the same functions. */
 export interface Actions {
@@ -203,6 +205,73 @@ export function ProgressBar({ value }: { value: number }) {
       <span style={{ width: `${value}%` }} />
     </span>
   );
+}
+
+/**
+ * A description as it reads: its Markdown turned into elements (never into HTML, so
+ * nothing in it can act as markup). A link is not an anchor either, which would take
+ * the whole window to the address; it asks `onOpen` to show it in the system's browser.
+ */
+export function Markdown({ text, onOpen }: { text: string; onOpen: (url: string) => void }) {
+  const parsed = useMemo(() => parseMarkdown(text), [text]);
+
+  const inline = (nodes: Inline[]): ReactNode =>
+    nodes.map((n, i) =>
+      n.kind === "text" ? n.text
+      : n.kind === "break" ? <br key={i} />
+      : n.kind === "code" ? <code key={i}>{n.text}</code>
+      : n.kind !== "link" ? <n.kind key={i}>{inline(n.children)}</n.kind> // strong, em or del: the element of that name
+      : (
+        <span
+          key={i}
+          role="link"
+          className="md-link"
+          tabIndex={0}
+          title={`Open in your browser\n${n.url}`}
+          onClick={() => onOpen(n.url)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.metaKey || e.ctrlKey) return;
+            e.preventDefault();
+            onOpen(n.url);
+          }}
+        >
+          {inline(n.children)}
+        </span>
+      ),
+    );
+
+  const blocks = (all: Block[]): ReactNode =>
+    all.map((b, i) => {
+      if (b.kind === "heading") {
+        // Under the dialog's own title, so a description's top heading is a third-level one.
+        const Tag = b.level === 1 ? "h3" : b.level === 2 ? "h4" : "h5";
+        return <Tag key={i}>{inline(b.children)}</Tag>;
+      }
+      if (b.kind === "paragraph") return <p key={i}>{inline(b.children)}</p>;
+      if (b.kind === "code") {
+        return (
+          <pre key={i}>
+            <code>{b.text}</code>
+          </pre>
+        );
+      }
+      if (b.kind === "quote") return <blockquote key={i}>{blocks(b.blocks)}</blockquote>;
+      if (b.kind === "rule") return <hr key={i} />;
+      const items = b.items.map((item, j) => {
+        // An item's opening words sit on the line of its bullet, not in a paragraph below it.
+        const [first, ...rest] = item;
+        return <li key={j}>{first?.kind === "paragraph" ? [inline(first.children), blocks(rest)] : blocks(item)}</li>;
+      });
+      return b.ordered ? (
+        <ol key={i} start={b.start}>
+          {items}
+        </ol>
+      ) : (
+        <ul key={i}>{items}</ul>
+      );
+    });
+
+  return <>{blocks(parsed)}</>;
 }
 
 /**

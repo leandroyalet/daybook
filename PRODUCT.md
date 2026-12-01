@@ -43,7 +43,7 @@ and opened in the browser, and nothing is fetched or synced.
 
 Capabilities:
 
-- Tasks with title, description, due date, priority, list, any number of
+- Tasks with title, Markdown description, due date, priority, list, any number of
   categories, an optional goal, a checklist and attached Linear tickets.
 - Goals with a target date, status and progress (derived from their tasks or
   set by hand).

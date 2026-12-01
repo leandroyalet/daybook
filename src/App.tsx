@@ -296,6 +296,9 @@ export default function App() {
 
   const editGoal = (g: Goal) => openDialog({ kind: "goal", input: g });
 
+  /** A link in a description, shown in the system's browser. */
+  const openLink = (url: string) => void api.openLink(url).catch((e) => setError(String(e)));
+
   /** Puts a task in a column: one of the lists, or Done. The selection follows the card. */
   function moveTask(taskId: number, column: ColumnId) {
     const task = tasks.find((t) => t.id === taskId);
@@ -778,6 +781,7 @@ export default function App() {
               onToggle: () => void run(() => api.setTaskCompleted(openTask.id, openTask.completed_at === null)),
             }
           }
+          onOpenLink={openLink}
           undo={dialogUndo && { text: dialogUndo.did ?? "", onUndo: () => void undo() }}
           onClose={requestClose}
           onSave={async (input, typed) => {
@@ -805,6 +809,7 @@ export default function App() {
         <GoalDialog
           initial={dialog.input}
           goal={openGoal}
+          onOpenLink={openLink}
           onClose={requestClose}
           onSave={async (input) => {
             closing.current = true;

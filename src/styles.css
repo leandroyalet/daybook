@@ -948,6 +948,115 @@ form .field {
   font-size: 12px;
   color: var(--muted);
 }
+/* A field's name with, at the far end, what can be done with the field. */
+.field-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.description textarea {
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* A description as it reads. The box is the text field's, so swapping the two moves nothing around it. */
+.markdown {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 14px;
+  color: var(--text);
+  cursor: text;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text; /* a description is for reading, and for copying from */
+}
+.markdown:hover {
+  border-color: color-mix(in srgb, var(--muted) 60%, var(--border));
+}
+/* The browser's own margins go; the space between two things is set once, below. */
+.markdown :where(h3, h4, h5, p, ul, ol, pre, hr, blockquote) {
+  margin: 0;
+}
+.markdown > * + *,
+.markdown blockquote > * + *,
+.markdown li > * + * {
+  margin-top: 8px;
+}
+.markdown h3,
+.markdown h4,
+.markdown h5 {
+  font-weight: 600;
+  line-height: 1.3;
+}
+.markdown > :is(h3, h4, h5):not(:first-child) {
+  margin-top: 14px; /* more above a heading than below it */
+}
+.markdown h3 {
+  font-size: 16px;
+}
+.markdown h4 {
+  font-size: 15px;
+}
+.markdown h5 {
+  font-size: 14px;
+}
+.markdown ul,
+.markdown ol {
+  padding-left: 22px;
+}
+.markdown ul {
+  list-style: disc;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown li + li {
+  margin-top: 2px;
+}
+.markdown li > ul,
+.markdown li > ol {
+  margin-top: 2px;
+}
+.markdown blockquote {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted);
+}
+.markdown pre {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--hover);
+  overflow-x: auto;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.markdown pre code {
+  padding: 0;
+  background: none;
+}
+.markdown hr {
+  height: 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+.markdown del {
+  color: var(--muted);
+}
+.md-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.md-link:hover {
+  text-decoration-thickness: 2px;
+}
+
 /* In WebKit a select's long selected text spills past its box and makes the dialog scroll. */
 select {
   overflow: hidden;

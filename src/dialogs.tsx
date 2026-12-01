@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import type {
   Category,
@@ -12,7 +12,7 @@ import type {
   TaskStatus,
   TicketLink,
 } from "./api.ts";
-import { Chips, Modal, ProgressBar, roveKeys } from "./components.tsx";
+import { Chips, Markdown, Modal, ProgressBar, roveKeys } from "./components.tsx";
 import { COLORS, COLUMNS, goalProgress, linearTicket } from "./lib/domain.ts";
 
 /**
@@ -106,6 +106,78 @@ function EditableText(props: { value: string; label: string; className?: string;
   );
 }
 
+/**
+ * A description is written as Markdown and read as what it makes. One that has
+ * something in it opens as it reads; Edit, a click or Enter turns it back into
+ * its text, and Preview shows it again.
+ */
+function Description(props: { value: string; onChange: (text: string) => void; onOpenLink: (url: string) => void }) {
+  const written = props.value.trim() !== "";
+  const [editing, setEditing] = useState(!written);
+  const area = useRef<HTMLTextAreaElement>(null);
+  /** Editing was asked for from the preview: focus goes into the text, at its end. */
+  const entering = useRef(false);
+  const label = useId();
+  const asText = editing || !written;
+
+  useEffect(() => {
+    if (!editing || !entering.current) return;
+    entering.current = false;
+    const field = area.current;
+    field?.focus();
+    field?.setSelectionRange(field.value.length, field.value.length);
+  }, [editing]);
+
+  function edit() {
+    entering.current = true;
+    setEditing(true);
+  }
+
+  return (
+    <div className="field description">
+      <span className="field-head">
+        <span id={label}>Description</span>
+        {written ? (
+          <button type="button" className="link" tabIndex={0} onClick={() => (asText ? setEditing(false) : edit())}>
+            {asText ? "Preview" : "Edit"}
+          </button>
+        ) : (
+          <span>Markdown works here</span>
+        )}
+      </span>
+      {asText ? (
+        <textarea
+          ref={area}
+          rows={Math.min(14, Math.max(3, props.value.split("\n").length + 1))}
+          value={props.value}
+          aria-labelledby={label}
+          onChange={(e) => props.onChange(e.target.value)}
+        />
+      ) : (
+        <div
+          className="markdown"
+          tabIndex={0}
+          role="group"
+          aria-labelledby={label}
+          title="Click or press Enter to edit"
+          onClick={(e) => {
+            // Not when the click was on a link, or was the end of selecting some of the text to copy.
+            if ((e.target as HTMLElement).closest("[role='link']") || !getSelection()?.isCollapsed) return;
+            edit();
+          }}
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget || e.key !== "Enter" || e.metaKey || e.ctrlKey) return;
+            e.preventDefault();
+            edit();
+          }}
+        >
+          <Markdown text={props.value} onOpen={props.onOpenLink} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TaskDialog(props: {
   initial: TaskInput;
   goals: Goal[];
@@ -116,6 +188,8 @@ export function TaskDialog(props: {
   done?: { since: string | null; list: string; onToggle: () => void };
   /** The item or ticket last removed from this task, which can be put back. */
   undo?: { text: string; onUndo: () => void };
+  /** Opens a link from the description in the system's browser. */
+  onOpenLink: (url: string) => void;
   /** `typed`: what was left in the two add fields without being entered, to be saved along with the task. */
   onSave: (input: TaskInput, typed: { item: string; tickets: string[] }) => void;
   onDelete?: () => void;
@@ -157,10 +231,7 @@ export function TaskDialog(props: {
           Title
           <input value={form.title} onChange={(e) => set({ title: e.target.value })} required />
         </label>
-        <label>
-          Description
-          <textarea rows={3} value={form.description} onChange={(e) => set({ description: e.target.value })} />
-        </label>
+        <Description value={form.description} onChange={(description) => set({ description })} onOpenLink={props.onOpenLink} />
         <div className="fields">
           <label>
             Due date
@@ -466,6 +537,8 @@ export function GoalDialog(props: {
   initial: GoalInput;
   /** The saved goal, when there is one, for its task counts. */
   goal?: Goal;
+  /** Opens a link from the description in the system's browser. */
+  onOpenLink: (url: string) => void;
   onSave: (input: GoalInput) => void;
   onDelete?: () => void;
   /** Asked to close; `dirty` says there are edits that Save has not written. */
@@ -490,10 +563,7 @@ export function GoalDialog(props: {
           Title
           <input value={form.title} onChange={(e) => set({ title: e.target.value })} required />
         </label>
-        <label>
-          Description
-          <textarea rows={3} value={form.description} onChange={(e) => set({ description: e.target.value })} />
-        </label>
+        <Description value={form.description} onChange={(description) => set({ description })} onOpenLink={props.onOpenLink} />
         <div className="fields">
           <label>
             Target date
@@ -780,7 +850,8 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
         Quick add understands <code>@today</code> <code>@tomorrow</code> <code>@fri</code>{" "}
         <code>@2026-03-01</code> for the due date, <code>!high</code> <code>!low</code> for priority and{" "}
         <code>#name</code> for a category (a new name creates one; several are fine). A pasted Linear ticket link is attached to the
-        task.
+        task. Descriptions are Markdown: <code># heading</code> <code>**bold**</code> <code>*italic*</code>{" "}
+        <code>`code`</code> <code>- list</code> <code>1. list</code> <code>&gt; quote</code> <code>[text](https://…)</code>.
       </p>
       <div className="buttons">
         <span className="spacer" />
