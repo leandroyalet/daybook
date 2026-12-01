@@ -4,7 +4,7 @@ mod db;
 
 use std::sync::Mutex;
 
-use db::{Category, CategoryInput, ChecklistItem, Db, Goal, GoalInput, Task, TaskInput, TicketLink};
+use db::{Category, CategoryInput, ChecklistItem, Db, Goal, GoalInput, PrLink, Task, TaskInput, TicketLink};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, State, WindowEvent};
@@ -97,6 +97,29 @@ fn delete_ticket_link(store: Store, id: i64) -> Result<Task, String> {
 #[tauri::command]
 fn open_ticket_link(store: Store, id: i64) -> Result<(), String> {
     let url = with_db(&store, |db| db.ticket_link_url(id))?;
+    open::that_detached(&url).map_err(|e| format!("Could not open {url}: {e}"))
+}
+
+#[tauri::command]
+fn add_pr_link(store: Store, task_id: i64, url: String) -> Result<Task, String> {
+    with_db(&store, |db| db.add_pr_link(task_id, &url))
+}
+
+#[tauri::command]
+fn delete_pr_link(store: Store, id: i64) -> Result<Task, String> {
+    with_db(&store, |db| db.delete_pr_link(id))
+}
+
+#[tauri::command]
+fn restore_pr_link(store: Store, link: PrLink) -> Result<Task, String> {
+    with_db(&store, |db| db.restore_pr_link(link))
+}
+
+/// Opens the pull request in the system's default browser. Like a ticket, by the link's
+/// id: the UI can only ever open a stored (and so validated) GitHub URL.
+#[tauri::command]
+fn open_pr_link(store: Store, id: i64) -> Result<(), String> {
+    let url = with_db(&store, |db| db.pr_link_url(id))?;
     open::that_detached(&url).map_err(|e| format!("Could not open {url}: {e}"))
 }
 
@@ -198,6 +221,10 @@ fn main() {
             add_ticket_link,
             delete_ticket_link,
             open_ticket_link,
+            add_pr_link,
+            delete_pr_link,
+            restore_pr_link,
+            open_pr_link,
             list_categories,
             save_category,
             delete_category,

@@ -27,6 +27,8 @@ export interface Task {
   checklist: ChecklistItem[];
   /** Linear tickets, in the order they were attached. */
   tickets: TicketLink[];
+  /** GitHub pull requests, in the order they were attached. */
+  prs: PrLink[];
 }
 
 export interface ChecklistItem {
@@ -43,6 +45,15 @@ export interface TicketLink {
   url: string;
   /** The ticket id taken from the URL, e.g. ENG-123. This is what is shown. */
   ticket: string;
+}
+
+/** A link to a GitHub pull request. */
+export interface PrLink {
+  id: number;
+  task_id: number;
+  url: string;
+  /** The pull request named by the URL, e.g. acme/daybook#12. Shown without the owner (see prName). */
+  pr: string;
 }
 
 /** A named colour label. `color` is one of the palette names in lib/domain.ts. */
@@ -105,6 +116,13 @@ export const deleteTicketLink = (id: number) => invoke<Task>("delete_ticket_link
 export const restoreTicketLink = (link: TicketLink) => invoke<Task>("restore_ticket_link", { link });
 /** Opens the ticket in the system's default browser. */
 export const openTicketLink = (id: number) => invoke<void>("open_ticket_link", { id });
+
+export const addPrLink = (taskId: number, url: string) => invoke<Task>("add_pr_link", { taskId, url });
+export const deletePrLink = (id: number) => invoke<Task>("delete_pr_link", { id });
+/** Undoes a removal. */
+export const restorePrLink = (link: PrLink) => invoke<Task>("restore_pr_link", { link });
+/** Opens the pull request in the system's default browser. */
+export const openPrLink = (id: number) => invoke<void>("open_pr_link", { id });
 
 export const listCategories = () => invoke<Category[]>("list_categories");
 export const saveCategory = (input: CategoryInput) => invoke<Category>("save_category", { input });

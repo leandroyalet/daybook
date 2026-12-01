@@ -44,7 +44,7 @@ and opened in the browser, and nothing is fetched or synced.
 Capabilities:
 
 - Tasks with title, description, due date, priority, list, any number of
-  categories, an optional goal, a checklist and attached Linear tickets.
+  categories, an optional goal, a checklist and attached Linear tickets and GitHub pull requests.
 - Goals with a target date, status and progress (derived from their tasks or
   set by hand).
 - Categories with a name and one of ten stored colour names.

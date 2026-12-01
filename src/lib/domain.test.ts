@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Category, Goal, Task } from "../api.ts";
 import { addDays, formatDate, isValidISODate } from "./dates.ts";
-import { boardColumns, COLORS, compareTasks, findCategory, goalProgress, linearTicket, nextColor } from "./domain.ts";
+import { boardColumns, COLORS, compareTasks, findCategory, githubPr, goalProgress, linearTicket, nextColor, prName } from "./domain.ts";
 import { parseQuickAdd } from "./quickAdd.ts";
-import { matchedTickets, matchesSearch, searchTerms } from "./search.ts";
+import { matchedPrs, matchedTickets, matchesSearch, searchTerms } from "./search.ts";
 
 const TODAY = "2026-03-11"; // a Wednesday
 
@@ -24,6 +24,7 @@ function task(patch: Partial<Task> = {}): Task {
     updated_at: "2026-03-01T00:00:00.000Z",
     checklist: [],
     tickets: [],
+    prs: [],
     ...patch,
   };
 }
@@ -117,6 +118,7 @@ test("quick add: plain text is just a title", () => {
     priority: "medium",
     categories: [],
     tickets: [],
+    prs: [],
   });
 });
 
@@ -127,6 +129,7 @@ test("quick add: due date, priority and category tokens", () => {
     priority: "high",
     categories: ["health"],
     tickets: [],
+    prs: [],
   });
   assert.deepEqual(parseQuickAdd("Call landlord #home #Urgent #HOME", TODAY).categories, ["home", "Urgent"], "several, each once");
   assert.equal(parseQuickAdd("x @today", TODAY).due_date, TODAY);
@@ -230,4 +233,49 @@ test("search: a card can say which of its tickets matched", () => {
   assert.deepEqual(matchedTickets(t, searchTerms("rotate 9")), ["OPS-9"], "any term is enough");
   assert.deepEqual(matchedTickets(t, searchTerms("keys")), [], "matched by its title, not a ticket");
   assert.deepEqual(matchedTickets(t, searchTerms("")), []);
+});
+
+test("GitHub pull request links", () => {
+  assert.equal(githubPr("https://github.com/acme/daybook/pull/12"), "acme/daybook#12");
+  assert.equal(githubPr("https://github.com/Acme/Day-book.rs/pull/12/files"), "acme/day-book.rs#12");
+  assert.equal(githubPr("https://github.com/acme/daybook/pull/12?diff=split#discussion_r1"), "acme/daybook#12");
+  for (const bad of [
+    "",
+    "https://github.com/acme/daybook",
+    "https://github.com/acme/daybook/issues/12",
+    "https://github.com/acme/daybook/pull/",
+    "https://github.com/acme/daybook/pull/twelve",
+    "https://github.com//daybook/pull/12",
+    "http://github.com/acme/daybook/pull/12",
+    "https://github.com.evil.example/acme/daybook/pull/12",
+    "https://evil.example/github.com/acme/daybook/pull/12",
+    "https://github.com/acme/daybook/pull/12 and more",
+  ]) {
+    assert.equal(githubPr(bad), null, bad);
+  }
+  assert.equal(prName("acme/daybook#12"), "daybook#12");
+});
+
+test("quick add: pull request links are attached too", () => {
+  const pr = "https://github.com/acme/daybook/pull/12";
+  const ticket = "https://linear.app/acme/issue/ENG-123";
+  const parsed = parseQuickAdd(`Review ${pr} ${ticket} @today`, TODAY);
+  assert.deepEqual([parsed.title, parsed.prs, parsed.tickets], ["Review", [pr], [ticket]]);
+  assert.equal(parseQuickAdd(`${ticket} ${pr}`, TODAY).title, "ENG-123 daybook#12", "only links: they name the task");
+  assert.deepEqual(parseQuickAdd("See https://github.com/acme/daybook/issues/3", TODAY).prs, [], "an issue is not a pull request");
+});
+
+test("search: a pull request is found by its repository, its number or its link", () => {
+  const pr = (name: string, id: number) => ({ id, task_id: 0, url: `https://github.com/${name.replace("#", "/pull/")}`, pr: name });
+  const tasks = [
+    task({ title: "Fix login", prs: [pr("acme/daybook#12", 1)] }),
+    task({ title: "Rotate keys", prs: [pr("acme/api#7", 2), pr("acme/daybook#31", 3)] }),
+  ];
+  const search = (query: string) => tasks.filter((t) => matchesSearch(t, searchTerms(query))).map((t) => t.title);
+  assert.deepEqual(search("daybook"), ["Fix login", "Rotate keys"]);
+  assert.deepEqual(search("#12"), ["Fix login"]);
+  assert.deepEqual(search("API#7"), ["Rotate keys"]);
+  assert.deepEqual(search("https://github.com/Acme/Daybook/pull/31/files"), ["Rotate keys"], "a pasted link");
+  assert.deepEqual(matchedPrs(tasks[1], searchTerms("daybook")), ["daybook#31"]);
+  assert.deepEqual(matchedPrs(tasks[1], searchTerms("keys")), [], "matched by its title, not a pull request");
 });

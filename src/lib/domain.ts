@@ -62,6 +62,19 @@ export function linearTicket(url: string): string | null {
   return match ? match[1].toUpperCase() : null;
 }
 
+/**
+ * The pull request of a GitHub URL, as owner/repo#number in lower case:
+ * https://github.com/Acme/Daybook/pull/12/files -> acme/daybook#12. Null for
+ * anything else. The same rule as github_pr in db.rs, which has the final say.
+ */
+export function githubPr(url: string): string | null {
+  const match = /^https:\/\/github\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)\/pull\/(\d{1,9})(?:[/?#]\S*)?$/.exec(url);
+  return match ? `${match[1]}/${match[2]}#${match[3]}`.toLowerCase() : null;
+}
+
+/** A pull request as it is shown: without its owner, which is nearly always the same one. acme/daybook#12 -> daybook#12. */
+export const prName = (pr: string) => pr.slice(pr.indexOf("/") + 1);
+
 /** Manual progress wins; otherwise the share of linked tasks done; null when there is nothing to show. */
 export function goalProgress(goal: Goal): number | null {
   if (goal.progress !== null) return goal.progress;

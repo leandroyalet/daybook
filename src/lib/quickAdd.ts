@@ -1,6 +1,6 @@
 import type { Priority } from "../api.ts";
 import { addDays, fromISODate, isValidISODate } from "./dates.ts";
-import { linearTicket } from "./domain.ts";
+import { githubPr, linearTicket, prName } from "./domain.ts";
 
 export interface QuickAdd {
   title: string;
@@ -10,6 +10,8 @@ export interface QuickAdd {
   categories: string[];
   /** Linear ticket URLs found in the line, to attach to the task. */
   tickets: string[];
+  /** GitHub pull request URLs found in the line, to attach to the task. */
+  prs: string[];
 }
 
 const PRIORITIES: Record<string, Priority> = {
@@ -42,11 +44,12 @@ function parseDue(word: string, today: string): string | null {
  *   !high !low (or !h !m !l)            priority
  *   #home #urgent                       categories, as many as you like
  *   https://linear.app/…/issue/ENG-123  a Linear ticket to attach
- * Words that don't match stay part of the title. A line that is only ticket
- * links gets the ticket ids as its title.
+ *   https://github.com/…/…/pull/12      a GitHub pull request to attach
+ * Words that don't match stay part of the title. A line that is only links
+ * gets the ticket ids and pull requests as its title.
  */
 export function parseQuickAdd(text: string, today: string): QuickAdd {
-  const result: QuickAdd = { title: "", due_date: null, priority: "medium", categories: [], tickets: [] };
+  const result: QuickAdd = { title: "", due_date: null, priority: "medium", categories: [], tickets: [], prs: [] };
   const title: string[] = [];
   for (const word of text.trim().split(/\s+/)) {
     const due = word.startsWith("@") ? parseDue(word.slice(1), today) : null;
@@ -58,8 +61,10 @@ export function parseQuickAdd(text: string, today: string): QuickAdd {
       if (!result.categories.some((c) => c.toLowerCase() === name.toLowerCase())) result.categories.push(name);
     }
     else if (linearTicket(word)) result.tickets.push(word);
+    else if (githubPr(word)) result.prs.push(word);
     else title.push(word);
   }
-  result.title = title.join(" ") || result.tickets.map(linearTicket).join(" ");
+  const links = [...result.tickets.map(linearTicket), ...result.prs.map((url) => prName(githubPr(url)!))];
+  result.title = title.join(" ") || links.join(" ");
   return result;
 }
