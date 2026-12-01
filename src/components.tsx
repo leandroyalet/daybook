@@ -142,7 +142,7 @@ function tiltedCopy(card: HTMLElement): HTMLElement {
 export function TaskCard(props: {
   task: Task;
   categories: Category[];
-  /** Ticket ids to show under the title: only while a search is on, the ones it matched. */
+  /** Ticket ids and pull requests to show under the title: only while a search is on, the ones it matched. */
   tickets?: string[];
   actions: Actions;
 }) {
@@ -338,9 +338,19 @@ export function Chips(props: {
 
 /**
  * Native <dialog>: gives us a focus trap, Escape to close and a backdrop for free.
+ * Its title stays at the top and its buttons at the foot; what is between them, in a
+ * "dialog-body", scrolls when the dialog is taller than the window (see styles.css).
  * While `dirty`, Escape does not close it; it asks through onClose like every other way out.
  */
-export function Modal(props: { title: string; dirty?: boolean; wide?: boolean; onClose: () => void; children: ReactNode }) {
+export function Modal(props: {
+  title: string;
+  dirty?: boolean;
+  /** Wider than usual (the shortcut help), or of one set height (a task's details). */
+  wide?: boolean;
+  tall?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const error = useContext(DialogError);
   const alert = useRef<HTMLParagraphElement>(null);
@@ -359,7 +369,7 @@ export function Modal(props: { title: string; dirty?: boolean; wide?: boolean; o
   return (
     <dialog
       ref={ref}
-      className={props.wide ? "wide" : undefined}
+      className={props.wide ? "wide" : props.tall ? "tall" : undefined}
       aria-labelledby={titleId}
       // The event arrives a moment after the fact. A dialog that is open again by then was only
       // closed by the effect above being re-run (as React's StrictMode does), not by the user.

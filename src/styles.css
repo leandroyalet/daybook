@@ -707,7 +707,30 @@ dialog {
   border-radius: 10px;
   background: var(--surface);
   color: var(--text);
-  padding: 18px;
+  padding: 0;
+}
+/* Three parts, top to bottom: the title, a body that scrolls when there is more than
+   fits, and the buttons. Only when open: a display of its own would show a closed dialog. */
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* A form is only there to be submitted; its body and buttons are laid out as the dialog's own. */
+dialog > form[data-save] {
+  display: contents;
+}
+/* The task's details keep one height whatever they hold, so the dialog does not jump as things are added. */
+dialog.tall {
+  height: min(680px, calc(100vh - 48px));
+}
+.dialog-body {
+  /* As tall as what it holds, growing to fill a dialog of set height and shrinking (then scrolling) in a short window. */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room at the sides and top for a focus ring, which the scrolling would otherwise cut off. */
+  padding: 2px 18px 16px;
 }
 dialog p {
   overflow-wrap: anywhere;
@@ -720,7 +743,9 @@ dialog h2 {
   text-transform: none;
   letter-spacing: 0;
   color: var(--text);
-  margin-bottom: 12px;
+  flex: none;
+  margin: 0;
+  padding: 18px 18px 10px;
 }
 dialog .hint {
   margin: 12px 0 0;
@@ -728,7 +753,8 @@ dialog .hint {
 }
 /* What went wrong with the last change, at the top of the dialog it happened in. */
 .dialog-error {
-  margin-bottom: 12px;
+  flex: none;
+  margin: 0 18px 12px;
   padding: 6px 10px;
   border: 1px solid var(--danger);
   border-radius: 6px;
@@ -843,24 +869,24 @@ dialog .hint {
   margin-top: 6px;
 }
 
-.tickets {
+.links {
   margin: 0;
   padding: 0;
   border: none;
   min-width: 0;
 }
-.tickets legend {
+.links legend {
   padding: 0;
   margin-bottom: 6px;
   font-weight: 600;
 }
-.tickets ul {
+.links ul {
   list-style: none;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.tickets li {
+.links li {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -869,14 +895,14 @@ dialog .hint {
   border-radius: 6px;
   font-variant-numeric: tabular-nums;
 }
-.tickets li > span {
+.links li > span {
   padding-right: 2px;
 }
-.tickets .link {
+.links .link {
   cursor: pointer;
 }
 /* A ticket that was just attached draws the eye for a moment. */
-.tickets li.fresh {
+.links li.fresh {
   animation: ticket-in 900ms ease-out;
 }
 @keyframes ticket-in {
@@ -886,44 +912,44 @@ dialog .hint {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tickets li.fresh {
+  .links li.fresh {
     animation: none;
   }
 }
-.tickets .remove {
+.links .remove {
   border: none;
   background: none;
   padding: 0 4px;
   color: var(--muted);
 }
-.tickets .remove:hover {
+.links .remove:hover {
   color: var(--danger);
 }
-.tickets .add {
+.links .add {
   display: flex;
   gap: 8px;
   margin-top: 6px;
 }
-.tickets .add input {
+.links .add input {
   flex: 1;
 }
-.tickets .add input[aria-invalid="true"] {
+.links .add input[aria-invalid="true"] {
   border-color: var(--danger);
 }
-.tickets .add button:disabled {
+.links .add button:disabled {
   color: var(--muted);
   opacity: 0.6;
 }
-.tickets .add button:disabled:hover {
+.links .add button:disabled:hover {
   background: var(--surface);
 }
 /* Always there, so a message does not make the dialog jump. */
-.tickets .hint {
+.links .hint {
   min-height: 1.9em;
   margin: 4px 0 0;
   overflow-wrap: anywhere;
 }
-.tickets .hint.error-text {
+.links .hint.error-text {
   color: var(--danger);
 }
 
@@ -1078,19 +1104,13 @@ form label.inline input[type="range"] {
   gap: 0 12px;
 }
 
+/* The foot of a dialog: always in view, with the body scrolling above it. */
 .buttons {
+  flex: none;
   display: flex;
   gap: 8px;
-  margin-top: 14px;
-}
-/* A form's buttons stay in view at the foot of a dialog too long for the window, over what scrolls beneath. */
-form > .buttons {
-  position: sticky;
-  bottom: 0;
-  margin-bottom: -18px; /* down into the dialog's padding, so nothing shows beneath them */
-  padding: 12px 0 18px;
+  padding: 12px 18px;
   border-top: 1px solid var(--border);
-  background: var(--surface);
 }
 .spacer {
   flex: 1;

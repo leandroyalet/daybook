@@ -93,6 +93,17 @@ const MIGRATIONS: &[&str] = &["
         SELECT id, category_id FROM task WHERE category_id IS NOT NULL;
     CREATE INDEX task_category_category ON task_category(category_id);
     ALTER TABLE task DROP COLUMN category_id;
+", "
+    -- GitHub pull requests attached to a task, as Linear tickets are. `pr` is
+    -- owner/repo#number, taken from the URL; a task holds each pull request once.
+    CREATE TABLE pr_link (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id    INTEGER NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+        url        TEXT NOT NULL,
+        pr         TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (task_id, pr)
+    );
 "];
 
 const PRIORITIES: &[&str] = &["low", "medium", "high"];
@@ -160,6 +171,8 @@ pub struct Task {
     pub checklist: Vec<ChecklistItem>,
     /// Linear tickets in the order they were attached.
     pub tickets: Vec<TicketLink>,
+    /// GitHub pull requests in the order they were attached.
+    pub prs: Vec<PrLink>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,6 +191,16 @@ pub struct TicketLink {
     pub url: String,
     /// The ticket id from the URL, e.g. ENG-123.
     pub ticket: String,
+}
+
+/// A link to a GitHub pull request. The UI shows `pr` (without the owner) and opens `url` in the browser.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrLink {
+    pub id: i64,
+    pub task_id: i64,
+    pub url: String,
+    /// The pull request named by the URL, e.g. acme/daybook#12.
+    pub pr: String,
 }
 
 /// `id: None` creates a task; otherwise the existing task is updated.
@@ -265,11 +288,13 @@ impl Db {
         let mut tasks: Vec<Task> = stmt.query_map([], task_from_row)?.collect::<rusqlite::Result<_>>()?;
         let mut checklists = self.checklists(None)?;
         let mut tickets = self.tickets(None)?;
+        let mut prs = self.prs(None)?;
         let mut categories = self.task_categories(None)?;
         for task in &mut tasks {
             task.category_ids = categories.remove(&task.id).unwrap_or_default();
             task.checklist = checklists.remove(&task.id).unwrap_or_default();
             task.tickets = tickets.remove(&task.id).unwrap_or_default();
+            task.prs = prs.remove(&task.id).unwrap_or_default();
         }
         Ok(tasks)
     }
@@ -282,6 +307,7 @@ impl Db {
             .ok_or(Error::NotFound)?;
         task.checklist = self.checklists(Some(id))?.remove(&id).unwrap_or_default();
         task.tickets = self.tickets(Some(id))?.remove(&id).unwrap_or_default();
+        task.prs = self.prs(Some(id))?.remove(&id).unwrap_or_default();
         task.category_ids = self.task_categories(Some(id))?.remove(&id).unwrap_or_default();
         Ok(task)
     }
@@ -314,6 +340,23 @@ impl Db {
         for item in items {
             let item = item?;
             by_task.entry(item.task_id).or_default().push(item);
+        }
+        Ok(by_task)
+    }
+
+    /// Pull request links grouped by task, for one task or for all of them.
+    fn prs(&self, task_id: Option<i64>) -> Result<HashMap<i64, Vec<PrLink>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, task_id, url, pr FROM pr_link \
+             WHERE ?1 IS NULL OR task_id = ?1 ORDER BY id",
+        )?;
+        let links = stmt.query_map([task_id], |r| {
+            Ok(PrLink { id: r.get(0)?, task_id: r.get(1)?, url: r.get(2)?, pr: r.get(3)? })
+        })?;
+        let mut by_task: HashMap<i64, Vec<PrLink>> = HashMap::new();
+        for link in links {
+            let link = link?;
+            by_task.entry(link.task_id).or_default().push(link);
         }
         Ok(by_task)
     }
@@ -428,7 +471,10 @@ impl Db {
         let title = required(&task.title, "A task needs a title.")?;
         // Stored links are opened without another check, so they are checked here as on the way in.
         if task.tickets.iter().any(|l| linear_ticket(&l.url).as_deref() != Some(l.ticket.as_str())) {
-            return Err(Error::Invalid("That is not a Linear ticket link (https://linear.app/…/issue/ABC-123).".into()));
+            return Err(Error::Invalid(NOT_A_TICKET.into()));
+        }
+        if task.prs.iter().any(|l| github_pr(&l.url).as_deref() != Some(l.pr.as_str())) {
+            return Err(Error::Invalid(NOT_A_PR.into()));
         }
 
         let tx = self.conn.transaction()?;
@@ -465,6 +511,12 @@ impl Db {
             tx.execute(
                 &format!("INSERT INTO ticket_link (id, task_id, url, ticket, created_at) VALUES (?1, ?2, ?3, ?4, {NOW})"),
                 params![link.id, task.id, link.url, link.ticket],
+            )?;
+        }
+        for link in &task.prs {
+            tx.execute(
+                &format!("INSERT INTO pr_link (id, task_id, url, pr, created_at) VALUES (?1, ?2, ?3, ?4, {NOW})"),
+                params![link.id, task.id, link.url, link.pr],
             )?;
         }
         tx.commit()?;
@@ -526,9 +578,7 @@ impl Db {
     /// Attaches a Linear ticket to the task. Attaching a ticket the task already has changes nothing.
     pub fn add_ticket_link(&mut self, task_id: i64, url: &str) -> Result<Task> {
         let url = url.trim();
-        let ticket = linear_ticket(url).ok_or_else(|| {
-            Error::Invalid("That is not a Linear ticket link (https://linear.app/…/issue/ABC-123).".into())
-        })?;
+        let ticket = linear_ticket(url).ok_or_else(|| Error::Invalid(NOT_A_TICKET.into()))?;
         self.get_task(task_id)?;
         self.conn.execute(
             &format!("INSERT OR IGNORE INTO ticket_link (task_id, url, ticket, created_at) VALUES (?1, ?2, ?3, {NOW})"),
@@ -550,7 +600,7 @@ impl Db {
     /// Undoes removing a ticket. The address is checked again, as on the way in.
     pub fn restore_ticket_link(&mut self, link: TicketLink) -> Result<Task> {
         if linear_ticket(&link.url).as_deref() != Some(link.ticket.as_str()) {
-            return Err(Error::Invalid("That is not a Linear ticket link (https://linear.app/…/issue/ABC-123).".into()));
+            return Err(Error::Invalid(NOT_A_TICKET.into()));
         }
         self.get_task(link.task_id)?;
         self.conn.execute(
@@ -564,6 +614,51 @@ impl Db {
     pub fn ticket_link_url(&self, id: i64) -> Result<String> {
         self.conn
             .query_row("SELECT url FROM ticket_link WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?
+            .ok_or(Error::NotFound)
+    }
+
+    // ---- pull request links ----
+
+    /// Attaches a GitHub pull request to the task. Attaching one the task already has changes nothing.
+    pub fn add_pr_link(&mut self, task_id: i64, url: &str) -> Result<Task> {
+        let url = url.trim();
+        let pr = github_pr(url).ok_or_else(|| Error::Invalid(NOT_A_PR.into()))?;
+        self.get_task(task_id)?;
+        self.conn.execute(
+            &format!("INSERT OR IGNORE INTO pr_link (task_id, url, pr, created_at) VALUES (?1, ?2, ?3, {NOW})"),
+            params![task_id, url, pr],
+        )?;
+        self.get_task(task_id)
+    }
+
+    pub fn delete_pr_link(&mut self, id: i64) -> Result<Task> {
+        let task_id: i64 = self
+            .conn
+            .query_row("SELECT task_id FROM pr_link WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        self.conn.execute("DELETE FROM pr_link WHERE id = ?1", [id])?;
+        self.get_task(task_id)
+    }
+
+    /// Undoes removing a pull request. The address is checked again, as on the way in.
+    pub fn restore_pr_link(&mut self, link: PrLink) -> Result<Task> {
+        if github_pr(&link.url).as_deref() != Some(link.pr.as_str()) {
+            return Err(Error::Invalid(NOT_A_PR.into()));
+        }
+        self.get_task(link.task_id)?;
+        self.conn.execute(
+            &format!("INSERT INTO pr_link (id, task_id, url, pr, created_at) VALUES (?1, ?2, ?3, ?4, {NOW})"),
+            params![link.id, link.task_id, link.url, link.pr],
+        )?;
+        self.get_task(link.task_id)
+    }
+
+    /// The address to open for a link. Only URLs that passed `github_pr` are ever stored.
+    pub fn pr_link_url(&self, id: i64) -> Result<String> {
+        self.conn
+            .query_row("SELECT url FROM pr_link WHERE id = ?1", [id], |r| r.get(0))
             .optional()?
             .ok_or(Error::NotFound)
     }
@@ -695,6 +790,7 @@ fn task_from_row(r: &Row) -> rusqlite::Result<Task> {
         updated_at: r.get(9)?,
         checklist: Vec::new(),
         tickets: Vec::new(),
+        prs: Vec::new(),
     })
 }
 
@@ -734,6 +830,28 @@ fn linear_ticket(url: &str) -> Option<String> {
     let team_ok = team.starts_with(|c: char| c.is_ascii_alphabetic()) && team.chars().all(|c| c.is_ascii_alphanumeric());
     let number_ok = !number.is_empty() && number.chars().all(|c| c.is_ascii_digit());
     (team_ok && number_ok).then(|| id.to_ascii_uppercase())
+}
+
+const NOT_A_TICKET: &str = "That is not a Linear ticket link (https://linear.app/…/issue/ABC-123).";
+const NOT_A_PR: &str = "That is not a GitHub pull request link (https://github.com/…/…/pull/123).";
+
+/// The pull request of a GitHub URL, as owner/repo#number in lower case:
+/// https://github.com/Acme/Daybook/pull/12/files -> acme/daybook#12.
+/// None for anything else. src/lib/domain.ts has the same rule for quick add.
+fn github_pr(url: &str) -> Option<String> {
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let path = url.strip_prefix("https://github.com/")?.split(['?', '#']).next()?;
+    let mut parts = path.split('/');
+    let name = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    let (owner, repo) = (parts.next()?, parts.next()?);
+    if !name(owner) || !name(repo) || parts.next()? != "pull" {
+        return None;
+    }
+    let number = parts.next()?;
+    let number_ok = !number.is_empty() && number.len() <= 9 && number.chars().all(|c| c.is_ascii_digit());
+    number_ok.then(|| format!("{owner}/{repo}#{number}").to_ascii_lowercase())
 }
 
 fn required(value: &str, message: &str) -> Result<String> {
@@ -1157,6 +1275,64 @@ mod tests {
         ] {
             assert_eq!(linear_ticket(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn recognises_github_pull_request_urls() {
+        for (url, pr) in [
+            ("https://github.com/acme/daybook/pull/12", "acme/daybook#12"),
+            ("https://github.com/Acme/Day-book.rs/pull/12/files", "acme/day-book.rs#12"),
+            ("https://github.com/acme/daybook/pull/12?diff=split#discussion_r1", "acme/daybook#12"),
+        ] {
+            assert_eq!(github_pr(url).as_deref(), Some(pr), "{url}");
+        }
+        for bad in [
+            "",
+            "https://github.com/acme/daybook",
+            "https://github.com/acme/daybook/issues/12",
+            "https://github.com/acme/daybook/pull/",
+            "https://github.com/acme/daybook/pull/twelve",
+            "https://github.com//daybook/pull/12",
+            "http://github.com/acme/daybook/pull/12",
+            "https://github.com.evil.example/acme/daybook/pull/12",
+            "https://evil.example/github.com/acme/daybook/pull/12",
+            "https://github.com/acme/daybook/pull/12 and more",
+        ] {
+            assert_eq!(github_pr(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn tasks_carry_their_pull_requests() {
+        let mut db = db();
+        let fix = db.save_task(task("Fix login")).unwrap().id;
+        let url = "https://github.com/acme/daybook/pull/12";
+
+        db.add_pr_link(fix, &format!(" {url} ")).unwrap();
+        let t = db.add_pr_link(fix, "https://github.com/acme/api/pull/7").unwrap();
+        assert_eq!(t.prs.iter().map(|l| l.pr.as_str()).collect::<Vec<_>>(), ["acme/daybook#12", "acme/api#7"]);
+        assert_eq!(db.pr_link_url(t.prs[0].id).unwrap(), url, "trimmed");
+
+        // The same pull request again, even under another address, is not attached twice.
+        let t = db.add_pr_link(fix, "https://github.com/Acme/Daybook/pull/12/files").unwrap();
+        assert_eq!(t.prs.len(), 2);
+        assert_eq!(db.list_tasks().unwrap()[0].prs, t.prs);
+
+        // Removed and put back, it returns to its place; a forged address is refused.
+        let first = t.prs[0].clone();
+        assert_eq!(db.delete_pr_link(first.id).unwrap().prs.len(), 1);
+        assert_eq!(db.restore_pr_link(first.clone()).unwrap().prs, t.prs);
+        let forged = PrLink { id: 50, url: "https://evil.example/acme/daybook/pull/12".into(), ..first };
+        assert!(matches!(db.restore_pr_link(forged), Err(Error::Invalid(_))));
+
+        // A deleted task comes back with its pull requests.
+        let whole = db.get_task(fix).unwrap();
+        db.delete_task(fix).unwrap();
+        assert_eq!(db.restore_task(whole.clone()).unwrap().prs, whole.prs);
+
+        assert!(matches!(db.add_pr_link(fix, "https://github.com/acme/daybook/issues/12"), Err(Error::Invalid(_))));
+        assert!(matches!(db.add_pr_link(99, url), Err(Error::NotFound)));
+        assert!(matches!(db.delete_pr_link(99), Err(Error::NotFound)));
     }
 
     #[test]

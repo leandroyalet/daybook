@@ -7,7 +7,7 @@ import { DialogError } from "./components.tsx";
 import type { Actions } from "./components.tsx";
 import { CategoriesDialog, ConfirmDialog, GoalDialog, HelpDialog, TaskDialog } from "./dialogs.tsx";
 import { formatDate, inSentence, toISODate, todayISO } from "./lib/dates.ts";
-import { COLUMNS, columnOf, findCategory, linearTicket, nextColor } from "./lib/domain.ts";
+import { COLUMNS, columnOf, findCategory, githubPr, linearTicket, nextColor, prName } from "./lib/domain.ts";
 import type { ColumnId } from "./lib/domain.ts";
 import { parseQuickAdd } from "./lib/quickAdd.ts";
 import { matchedTickets, matchesSearch, searchTerms } from "./lib/search.ts";
@@ -18,8 +18,8 @@ type View = { name: "dashboard" | "goals" } | { name: "goal"; id: number };
 
 type Dialog =
   // `created`: categories made on the way to opening the dialog, still to be mentioned once it closes.
-  // `tickets` and `checklist`: what a new task will get once it is saved and has an id to hang them on.
-  | { kind: "task"; input: TaskInput; tickets?: string[]; checklist?: PendingItem[]; created?: string[] }
+  // `tickets`, `prs` and `checklist`: what a new task will get once it is saved and has an id to hang them on.
+  | { kind: "task"; input: TaskInput; tickets?: string[]; prs?: string[]; checklist?: PendingItem[]; created?: string[] }
   | { kind: "goal"; input: GoalInput }
   | { kind: "categories" }
   | { kind: "help" }
@@ -35,7 +35,7 @@ interface Notice {
 
 /**
  * A change that can be taken back: a task deleted, moved or completed, or a
- * checklist item or ticket removed from the task `taskId`.
+ * checklist item, ticket or pull request removed from the task `taskId`.
  */
 interface Change {
   taskId: number;
@@ -235,7 +235,7 @@ export default function App() {
     setConfirm({
       title: "Discard changes?",
       message: savedTask
-        ? "Your edits to the fields have not been saved. Tickets and the checklist already are."
+        ? "Your edits to the fields have not been saved. Tickets, pull requests and the checklist already are."
         : "Your edits have not been saved.",
       action: "Discard",
       back: "Keep editing",
@@ -387,10 +387,11 @@ export default function App() {
     });
   }
 
-  /** Saves a task, then gives it Linear tickets and checklist items. Resolves to the task as it ended up. */
-  async function saveTask(input: TaskInput, urls: string[], items: PendingItem[] = []): Promise<Task> {
+  /** Saves a task, then gives it Linear tickets, pull requests and checklist items. Resolves to the task as it ended up. */
+  async function saveTask(input: TaskInput, urls: string[], prs: string[] = [], items: PendingItem[] = []): Promise<Task> {
     let saved = await api.saveTask(input);
     for (const url of urls) saved = await api.addTicketLink(saved.id, url);
+    for (const url of prs) saved = await api.addPrLink(saved.id, url);
     for (const item of items) {
       saved = await api.addChecklistItem(saved.id, item.title);
       if (item.done) saved = await api.setChecklistItemDone(saved.checklist[saved.checklist.length - 1].id, true);
@@ -428,6 +429,7 @@ export default function App() {
     if (task.due_date) facts.push(`due ${inSentence(formatDate(task.due_date, today))}`);
     if (task.priority !== "medium") facts.push(`${task.priority} priority`);
     for (const link of task.tickets) facts.push(link.ticket);
+    for (const link of task.prs) facts.push(prName(link.pr));
     for (const name of createdCategories) facts.push(`new category "${name}"`);
     const hiddenBy: string[] = [];
     if (view.name !== "goals") {
@@ -439,7 +441,7 @@ export default function App() {
 
   /** Saves a task typed as one line; each #name that matches no category creates it. */
   async function addTask(text: string, status: TaskStatus): Promise<boolean> {
-    const { title, due_date, priority, categories: names, tickets } = parseQuickAdd(text, today);
+    const { title, due_date, priority, categories: names, tickets, prs } = parseQuickAdd(text, today);
     if (!title) {
       if (text.trim()) say("A task needs a title. That line had only tokens.");
       return false;
@@ -448,7 +450,7 @@ export default function App() {
     const saved = await run(async () => {
       const { ids, created } = await resolveCategories(names);
       done.created = created;
-      done.task = await saveTask(newTask({ title, due_date, priority, status, category_ids: ids }), tickets);
+      done.task = await saveTask(newTask({ title, due_date, priority, status, category_ids: ids }), tickets, prs);
       landOn.current = done.task.id;
     }, false);
     if (saved && done.task) say(addedNotice(done.task, done.created));
@@ -457,7 +459,7 @@ export default function App() {
 
   /** Shift+Enter in quick add: the line becomes a task dialog to fill in, not a saved task. */
   async function openQuickDetails() {
-    const { title, due_date, priority, categories: names, tickets } = parseQuickAdd(quick, today);
+    const { title, due_date, priority, categories: names, tickets, prs } = parseQuickAdd(quick, today);
     // A #name that matches no category creates it here too; it then shows as chosen in the dialog.
     const found: { ids: number[]; created: string[] } = { ids: [], created: [] };
     const resolved = await run(async () => {
@@ -465,7 +467,7 @@ export default function App() {
     }, false);
     if (!resolved) return;
     const input = newTask({ title, due_date, priority, category_ids: found.ids });
-    openDialog({ kind: "task", input, tickets, created: found.created });
+    openDialog({ kind: "task", input, tickets, prs, created: found.created });
   }
 
   async function submitQuick(e: FormEvent) {
@@ -572,8 +574,10 @@ export default function App() {
         // the card is showing), else the first.
         const matched = matchedTickets(task, searchTerms(query));
         const ticket = task.tickets.find((t) => matched.includes(t.ticket)) ?? task.tickets[0];
+        const pr = task.prs[0];
         if (ticket) void api.openTicketLink(ticket.id).catch((err) => setError(String(err)));
-        else say("This task has no Linear ticket.");
+        else if (pr) void api.openPrLink(pr.id).catch((err) => setError(String(err)));
+        else say("This task has no Linear ticket or pull request.");
       } else if (task && (key === "Backspace" || key === "Delete")) void deleteTask(task);
       else if (goal && activates) actions.openGoal(goal);
       else if (goal && key === "e") editGoal(goal);
@@ -630,9 +634,10 @@ export default function App() {
   const openTask = dialog?.kind === "task" ? tasks.find((t) => t.id === dialog.input.id) : undefined;
   // A new task has no id to attach tickets or checklist items to yet, so they wait in the dialog until it is saved.
   const pendingTickets = dialog?.kind === "task" && dialog.input.id === null ? (dialog.tickets ?? []) : [];
+  const pendingPrs = dialog?.kind === "task" && dialog.input.id === null ? (dialog.prs ?? []) : [];
   const pendingItems = dialog?.kind === "task" && dialog.input.id === null ? (dialog.checklist ?? []) : [];
   const openGoal = dialog?.kind === "goal" ? goals.find((g) => g.id === dialog.input.id) : undefined;
-  // In a task's details, undo reaches only the item or ticket last removed from that task.
+  // In a task's details, undo reaches only the item, ticket or pull request last removed from that task.
   const lastChange = changes[changes.length - 1];
   const dialogUndo = openTask && !confirm && lastChange && !lastChange.whole && lastChange.taskId === openTask.id ? lastChange : undefined;
 
@@ -773,6 +778,32 @@ export default function App() {
                   }
                 : undefined
           }
+          prs={
+            openTask
+              ? {
+                  links: openTask.prs,
+                  onAdd: (urls) =>
+                    run(async () => {
+                      for (const url of urls) await api.addPrLink(openTask.id, url);
+                    }),
+                  onOpen: (link) => void api.openPrLink(link.id).catch((e) => setError(String(e))),
+                  onDelete: (link) =>
+                    void run(() => api.deletePrLink(link.id)).then((ok) => {
+                      const name = prName(link.pr);
+                      if (ok) remember({ taskId: openTask.id, whole: false, did: `Removed ${name}.`, undone: `Restored ${name} to "${openTask.title}".`, revert: () => api.restorePrLink(link) });
+                    }),
+                }
+              : dialog.input.id === null
+                ? {
+                    links: pendingPrs.map((url, i) => ({ id: -1 - i, task_id: 0, url, pr: githubPr(url) ?? url })),
+                    onAdd: async (urls) => {
+                      setDialog({ ...dialog, prs: [...pendingPrs, ...urls] });
+                      return true;
+                    },
+                    onDelete: (link) => setDialog({ ...dialog, prs: pendingPrs.filter((url) => url !== link.url) }),
+                  }
+                : undefined
+          }
           done={
             openTask && {
               since: openTask.completed_at && inSentence(formatDate(toISODate(new Date(openTask.completed_at)), today)),
@@ -785,13 +816,14 @@ export default function App() {
           undo={dialogUndo && { text: dialogUndo.did ?? "", onUndo: () => void undo() }}
           onClose={requestClose}
           onSave={async (input, typed) => {
-            // Whatever was left typed in the two add fields is taken as meant, and saved too.
+            // Whatever was left typed in the add fields is taken as meant, and saved too.
             const urls = [...pendingTickets, ...typed.tickets];
+            const prs = [...pendingPrs, ...typed.prs];
             const items = typed.item ? [...pendingItems, { title: typed.item, done: false }] : pendingItems;
             let saved: Task | undefined;
             closing.current = true;
             const ok = await run(async () => {
-              saved = await saveTask(input, urls, items);
+              saved = await saveTask(input, urls, prs, items);
               restoreTask.current = saved.id; // the selection stays with the card, wherever the edit sent it
             });
             closing.current = false;

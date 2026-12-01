@@ -6,7 +6,7 @@ import type { Actions } from "./components.tsx";
 import { formatDate, inSentence } from "./lib/dates.ts";
 import { boardColumns, COLUMNS, goalProgress } from "./lib/domain.ts";
 import type { ColumnId } from "./lib/domain.ts";
-import { matchedTickets, matchesSearch, searchTerms } from "./lib/search.ts";
+import { matchedPrs, matchedTickets, matchesSearch, searchTerms } from "./lib/search.ts";
 
 /** Done only ever grows, so it starts with the most recent few. */
 const DONE_LIMIT = 10;
@@ -60,7 +60,7 @@ function TaskBoard(props: BoardProps & { lead?: ReactNode }) {
             e.preventDefault();
             document.querySelector<HTMLElement>("[data-row]")?.focus();
           }}
-          placeholder="Search tasks, ENG-123 or 123…  (/)"
+          placeholder="Search tasks, ENG-123 or daybook#12…  (/)"
           aria-label="Search tasks"
         />
         {searching && (
@@ -106,7 +106,7 @@ function TaskBoard(props: BoardProps & { lead?: ReactNode }) {
                   key={t.id}
                   task={t}
                   categories={categories.filter((c) => t.category_ids.includes(c.id))}
-                  tickets={searching ? matchedTickets(t, terms) : undefined}
+                  tickets={searching ? [...matchedTickets(t, terms), ...matchedPrs(t, terms)] : undefined}
                   actions={actions}
                 />
               ))}

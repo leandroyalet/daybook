@@ -56,6 +56,11 @@ columns, and a task changes status by being **dragged to another column**:
   with something in it opens as it reads; **Edit** (or a click, or Enter on
   it) shows its text and **Preview** shows it rendered again. A link opens
   in the system's browser, and only `http(s)` addresses become links.
+- A task can have **GitHub pull requests** attached in the same way: paste
+  a pull request's link (`https://github.com/…/…/pull/12`) in the task's
+  details or in quick add. It shows as `repo#12` and opens in your browser.
+  Search finds it by repository, by number (`#12`) or by its pasted link,
+  and `O` opens it when the task has no Linear ticket.
 - Closing a task or goal with **unsaved edits** (Esc, Cancel or a click
   outside) asks before discarding them.
 - **Deleting a task** happens at once, and **Undo** (`Cmd/Ctrl+Z`, or the
@@ -117,7 +122,7 @@ choice is the only thing stored elsewhere (the webview's localStorage).
 | `1` `2`            | Dashboard, Goals                                    |
 | `N`                | Add to the Inbox (Enter saves, Shift+Enter: details)|
 | `/`                | Search tasks (Enter or ↓: to the results)           |
-| `O`                | Open the selected task's Linear ticket              |
+| `O`                | Open the selected task's Linear ticket, or else its pull request |
 | `C`                | Category filter (`←` `→` between categories, Space picks) |
 | `G`                | New goal                                            |
 | `J` `K` / `↓` `↑`  | Move between cards                                  |
@@ -126,7 +131,7 @@ choice is the only thing stored elsewhere (the webview's localStorage).
 | `X` / `Space`      | Complete or reopen the selected task                |
 | `Enter` / `E`      | Open the task; on a goal, Enter opens, E: details   |
 | `Backspace` / `Delete` | Delete the selected task at once; a goal asks first |
-| `Cmd/Ctrl+Z`       | Undo the last move, completion or delete; in a task's details, the last removed item or ticket |
+| `Cmd/Ctrl+Z`       | Undo the last move, completion or delete; in a task's details, the last removed item, ticket or pull request |
 | `Esc`              | Leave a field, dismiss an error, clear the search, close a dialog, go back |
 | `Cmd/Ctrl+Enter`   | Save from inside a dialog                           |
 | `Cmd/Ctrl+I`       | In a task's details, go to "Add an item…"           |
@@ -140,6 +145,7 @@ Quick add understands a few tokens anywhere in the line:
 - `!high` `!low` (or `!h` `!m` `!l`): priority
 - `#name`: category (a name that matches none creates it); repeat for several, `#home #urgent`
 - a Linear ticket link: attached to the task, and left out of the title
+- a GitHub pull request link: attached likewise
 
 After a task is added, a short notice says what was understood (list, due
 date, priority, tickets, any category it created) and whether the current
@@ -165,9 +171,9 @@ Design choices worth knowing:
 
 - **SQLite is the only state.** The UI re-reads tasks and goals after every
   change; there is no client-side cache or state library to get out of sync.
-- **Six tables: `task`, `goal`, `category`, `task_category`, `checklist_item`
-  and `ticket_link`.** Checklist items and ticket links belong to a task and
-  are deleted with it. `task_category` links tasks to their categories.
+- **Seven tables: `task`, `goal`, `category`, `task_category`, `checklist_item`,
+  `ticket_link` and `pr_link`.** Checklist items, ticket links and pull request
+  links belong to a task and are deleted with it. `task_category` links tasks to their categories.
   Deleting a category keeps its tasks (they lose that label).
 - **Done is not a status.** `task.status` is the list (inbox, next, waiting,
   someday); a task is done while `completed_at` is set. So a reopened task
@@ -179,7 +185,7 @@ Design choices worth knowing:
 - **Deleting a goal keeps its tasks** (they are unlinked).
 - **Offline by construction.** The content security policy only allows the
   app's own files and the Tauri IPC channel, so the UI cannot reach the network.
-  Opening a ticket hands a stored Linear URL to the system's browser; the UI
+  Opening a ticket or pull request hands a stored Linear or GitHub URL to the system's browser; the UI
   passes the link's id, never an address.
 - **Schema changes** go at the end of `MIGRATIONS` in `db.rs`; `PRAGMA user_version`
   tracks which have run.
