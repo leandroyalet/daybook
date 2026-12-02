@@ -114,6 +114,14 @@ const COLORS: &[&str] = &["green", "blue", "orange", "purple", "yellow", "sky", 
 /// UTC timestamp in ISO 8601 with milliseconds, e.g. 2026-01-31T09:15:00.123Z.
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
+/// The start of a local day as a timestamp like NOW's; ?1 says which day, as "-6 days" does.
+const DONE_SINCE: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', 'localtime', 'start of day', ?1, 'utc')";
+
+/// The SQLite modifier that goes back to the first of `days` days ending today.
+fn days_back(days: u32) -> String {
+    format!("-{} days", days.saturating_sub(1))
+}
+
 const TASK_SELECT: &str = "SELECT id, title, description, due_date, priority, status, goal_id, \
      completed_at, created_at, updated_at FROM task";
 
@@ -283,9 +291,14 @@ impl Db {
 
     // ---- tasks ----
 
-    pub fn list_tasks(&self) -> Result<Vec<Task>> {
-        let mut stmt = self.conn.prepare(&format!("{TASK_SELECT} ORDER BY id"))?;
-        let mut tasks: Vec<Task> = stmt.query_map([], task_from_row)?.collect::<rusqlite::Result<_>>()?;
+    /// Every pending task, and the completed ones: all of them, or with `done_days`
+    /// only those completed in that many local days, today included.
+    pub fn list_tasks(&self, done_days: Option<u32>) -> Result<Vec<Task>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "{TASK_SELECT} WHERE completed_at IS NULL OR ?1 IS NULL OR completed_at >= {DONE_SINCE} ORDER BY id"
+        ))?;
+        let mut tasks: Vec<Task> =
+            stmt.query_map([done_days.map(days_back)], task_from_row)?.collect::<rusqlite::Result<_>>()?;
         let mut checklists = self.checklists(None)?;
         let mut tickets = self.tickets(None)?;
         let mut prs = self.prs(None)?;
@@ -297,6 +310,15 @@ impl Db {
             task.prs = prs.remove(&task.id).unwrap_or_default();
         }
         Ok(tasks)
+    }
+
+    /// How many completed tasks `list_tasks` leaves out for the same `done_days`.
+    pub fn count_older_done(&self, done_days: u32) -> Result<i64> {
+        Ok(self.conn.query_row(
+            &format!("SELECT COUNT(*) FROM task WHERE completed_at < {DONE_SINCE}"),
+            [days_back(done_days)],
+            |r| r.get(0),
+        )?)
     }
 
     pub fn get_task(&self, id: i64) -> Result<Task> {
@@ -927,7 +949,7 @@ mod tests {
         assert_eq!(created.category_ids, [home]);
         assert_eq!(created.completed_at, None);
         assert!(created.created_at.ends_with('Z'));
-        assert_eq!(db.list_tasks().unwrap(), vec![created]);
+        assert_eq!(db.list_tasks(None).unwrap(), vec![created]);
     }
 
     #[test]
@@ -943,7 +965,7 @@ mod tests {
         assert_eq!(updated.priority, "low");
         assert_eq!(updated.status, "waiting");
         assert_eq!(updated.created_at, created.created_at);
-        assert_eq!(db.list_tasks().unwrap().len(), 1);
+        assert_eq!(db.list_tasks(None).unwrap().len(), 1);
     }
 
     #[test]
@@ -958,7 +980,7 @@ mod tests {
         assert!(matches!(db.save_task(TaskInput { status: "done".into(), ..task("x") }), Err(Error::Invalid(_))));
         assert!(db.save_task(TaskInput { goal_id: Some(99), ..task("x") }).is_err(), "unknown goal");
         assert!(db.save_task(TaskInput { category_ids: vec![99], ..task("x") }).is_err(), "unknown category");
-        assert!(db.list_tasks().unwrap().is_empty());
+        assert!(db.list_tasks(None).unwrap().is_empty());
     }
 
     #[test]
@@ -1038,6 +1060,27 @@ mod tests {
     }
 
     #[test]
+    fn lists_only_the_tasks_completed_lately_when_asked() {
+        let mut db = db();
+        let pending = db.save_task(task("Pending")).unwrap().id;
+        let today = db.save_task(task("Done today")).unwrap().id;
+        let old = db.save_task(task("Done long ago")).unwrap().id;
+        db.set_task_completed(today, true).unwrap();
+        db.set_task_completed(old, true).unwrap();
+        db.conn
+            .execute(&format!("UPDATE task SET completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-9 days') WHERE id = {old}"), [])
+            .unwrap();
+
+        let ids = |days| db.list_tasks(days).unwrap().iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(ids(None), [pending, today, old]);
+        assert_eq!(ids(Some(7)), [pending, today]);
+        assert_eq!(ids(Some(1)), [pending, today], "one day is today");
+        assert_eq!(ids(Some(30)), [pending, today, old]);
+        assert_eq!(db.count_older_done(7).unwrap(), 1);
+        assert_eq!(db.count_older_done(30).unwrap(), 0);
+    }
+
+    #[test]
     fn areas_become_categories_when_upgrading() {
         // A database as the previous version left it: two migrations in, tasks labelled by area.
         let conn = Connection::open_in_memory().unwrap();
@@ -1063,7 +1106,7 @@ mod tests {
         assert_ne!(categories[0].color, categories[1].color);
         assert!(categories.iter().all(|c| COLORS.contains(&c.color.as_str())));
 
-        let tasks = db.list_tasks().unwrap();
+        let tasks = db.list_tasks(None).unwrap();
         let labels: Vec<_> = tasks.iter().map(|t| t.category_ids.clone()).collect();
         assert_eq!(labels, [vec![categories[0].id], vec![categories[1].id], vec![categories[0].id], vec![]]);
         assert!(tasks.iter().all(|t| t.status == "inbox"));
@@ -1087,7 +1130,7 @@ mod tests {
         // Saving replaces the set; the list view agrees with get_task.
         let t = db.save_task(TaskInput { id: Some(t.id), category_ids: vec![work, urgent], ..task("Call the landlord") }).unwrap();
         assert_eq!(t.category_ids, [work, urgent]);
-        assert_eq!(db.list_tasks().unwrap(), vec![t.clone(), other]);
+        assert_eq!(db.list_tasks(None).unwrap(), vec![t.clone(), other]);
 
         // A save that names an unknown category changes nothing at all.
         let bad = TaskInput { id: Some(t.id), category_ids: vec![home, 99], ..task("Renamed") };
@@ -1119,10 +1162,10 @@ mod tests {
 
         let mut db = Db::init(conn).unwrap();
 
-        let labels: Vec<_> = db.list_tasks().unwrap().iter().map(|t| t.category_ids.clone()).collect();
+        let labels: Vec<_> = db.list_tasks(None).unwrap().iter().map(|t| t.category_ids.clone()).collect();
         assert_eq!(labels, [vec![2], vec![], vec![1]]);
         db.delete_category(2).unwrap();
-        assert!(db.list_tasks().unwrap()[0].category_ids.is_empty());
+        assert!(db.list_tasks(None).unwrap()[0].category_ids.is_empty());
     }
 
     #[test]
@@ -1140,7 +1183,7 @@ mod tests {
         let mut db = db();
         let id = db.save_task(task("Temp")).unwrap().id;
         db.delete_task(id).unwrap();
-        assert!(db.list_tasks().unwrap().is_empty());
+        assert!(db.list_tasks(None).unwrap().is_empty());
     }
 
     #[test]
@@ -1161,7 +1204,7 @@ mod tests {
 
         db.delete_task(id).unwrap();
         assert_eq!(db.restore_task(before.clone()).unwrap(), before, "as it was, ids and dates included");
-        assert_eq!(db.list_tasks().unwrap(), vec![before.clone()]);
+        assert_eq!(db.list_tasks(None).unwrap(), vec![before.clone()]);
         assert!(db.restore_task(before.clone()).is_err(), "it is already there");
 
         // What it pointed at may have gone since; the task still comes back.
@@ -1176,7 +1219,7 @@ mod tests {
         let mut forged = before;
         forged.tickets[0].url = "https://evil.example/ENG-123".into();
         assert!(matches!(db.restore_task(forged), Err(Error::Invalid(_))));
-        assert!(db.list_tasks().unwrap().is_empty());
+        assert!(db.list_tasks(None).unwrap().is_empty());
     }
 
     #[test]
@@ -1231,8 +1274,8 @@ mod tests {
         // Editing the task leaves its checklist alone, and the list view agrees with get_task.
         let t = db.save_task(TaskInput { id: Some(trip), ..task("Plan the trip") }).unwrap();
         assert_eq!(t.checklist.len(), 2);
-        assert_eq!(db.list_tasks().unwrap()[0], t);
-        assert_eq!(db.list_tasks().unwrap()[1].checklist.len(), 1);
+        assert_eq!(db.list_tasks(None).unwrap()[0], t);
+        assert_eq!(db.list_tasks(None).unwrap()[1].checklist.len(), 1);
 
         let t = db.delete_checklist_item(t.checklist[0].id).unwrap();
         assert_eq!(t.checklist.len(), 1);
@@ -1316,7 +1359,7 @@ mod tests {
         // The same pull request again, even under another address, is not attached twice.
         let t = db.add_pr_link(fix, "https://github.com/Acme/Daybook/pull/12/files").unwrap();
         assert_eq!(t.prs.len(), 2);
-        assert_eq!(db.list_tasks().unwrap()[0].prs, t.prs);
+        assert_eq!(db.list_tasks(None).unwrap()[0].prs, t.prs);
 
         // Removed and put back, it returns to its place; a forged address is refused.
         let first = t.prs[0].clone();
@@ -1358,8 +1401,8 @@ mod tests {
         // Editing the task leaves its links alone, and the list view agrees with get_task.
         let t = db.save_task(TaskInput { id: Some(fix), ..task("Fix the login") }).unwrap();
         assert_eq!(t.tickets.len(), 2);
-        assert_eq!(db.list_tasks().unwrap()[0], t);
-        assert_eq!(db.list_tasks().unwrap()[1].tickets[0].ticket, "OPS-1");
+        assert_eq!(db.list_tasks(None).unwrap()[0], t);
+        assert_eq!(db.list_tasks(None).unwrap()[1].tickets[0].ticket, "OPS-1");
 
         let kept = t.tickets[1].id;
         let t = db.delete_ticket_link(t.tickets[0].id).unwrap();
@@ -1442,7 +1485,7 @@ mod tests {
 
         // Reopening must not re-run migrations or lose anything.
         let mut db = Db::open(&path).unwrap();
-        assert_eq!(db.list_tasks().unwrap(), vec![task_before.clone()]);
+        assert_eq!(db.list_tasks(None).unwrap(), vec![task_before.clone()]);
         assert_eq!(db.list_goals().unwrap(), vec![goal_before]);
 
         // IDs are never reused, even after the newest row is deleted.

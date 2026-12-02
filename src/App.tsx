@@ -7,7 +7,7 @@ import { DialogError } from "./components.tsx";
 import type { Actions } from "./components.tsx";
 import { CategoriesDialog, ConfirmDialog, GoalDialog, HelpDialog, TaskDialog } from "./dialogs.tsx";
 import { formatDate, inSentence, toISODate, todayISO } from "./lib/dates.ts";
-import { COLUMNS, columnOf, findCategory, githubPr, linearTicket, nextColor, prName } from "./lib/domain.ts";
+import { COLUMNS, DONE_DAYS, columnOf, findCategory, githubPr, linearTicket, nextColor, prName } from "./lib/domain.ts";
 import type { ColumnId } from "./lib/domain.ts";
 import { parseQuickAdd } from "./lib/quickAdd.ts";
 import { matchedTickets, matchesSearch, searchTerms } from "./lib/search.ts";
@@ -92,6 +92,13 @@ export default function App() {
   // clear the search and a new task can be reported as hidden by either.
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<number | null>(null);
+  // The database hands over the completed tasks of the last few days, or all of
+  // them when asked, and for a search, which finds a task however old it is.
+  const [allDone, setAllDone] = useState(false);
+  const [olderDone, setOlderDone] = useState(0);
+  const everyDone = allDone || searchTerms(query).length > 0;
+  const doneDays = useRef<number | null>(DONE_DAYS);
+  doneDays.current = everyDone ? null : DONE_DAYS;
   const [today, setToday] = useState(todayISO);
   const [theme, setTheme] = useState(loadTheme);
   const [quick, setQuick] = useState("");
@@ -111,9 +118,16 @@ export default function App() {
   const closing = useRef(false);
 
   const reload = useCallback(async () => {
-    const [t, g, c] = await Promise.all([api.listTasks(), api.listGoals(), api.listCategories()]);
+    const days = doneDays.current;
+    const [t, g, c, older] = await Promise.all([
+      api.listTasks(days),
+      api.listGoals(),
+      api.listCategories(),
+      days === null ? 0 : api.countOlderDone(days),
+    ]);
     const apply = () => {
       setTasks(t);
+      setOlderDone(older);
       setGoals(g);
       setCategories(c);
     };
@@ -164,7 +178,8 @@ export default function App() {
     reload()
       .catch((e) => setError(String(e)))
       .finally(() => setLoaded(true));
-  }, [reload]);
+    // Again whenever the completed tasks wanted change.
+  }, [reload, everyDone]);
 
   // "Today" can change while the app sits open overnight, in view or not.
   useEffect(() => {
@@ -209,6 +224,7 @@ export default function App() {
     lastRow.current = -1;
     setQuery("");
     setFilter(null);
+    setAllDone(false);
     setView(next);
   }
 
@@ -623,6 +639,9 @@ export default function App() {
     today,
     query,
     onQuery: setQuery,
+    allDone,
+    onAllDone: setAllDone,
+    olderDone,
     filter: shownFilter,
     onFilter: setFilter,
     actions,

@@ -4,12 +4,9 @@ import type { Category, Goal, GoalStatus, Task, TaskStatus } from "./api.ts";
 import { Board, Chips, Column, GoalCard, ProgressBar, roveKeys, TaskCard } from "./components.tsx";
 import type { Actions } from "./components.tsx";
 import { formatDate, inSentence } from "./lib/dates.ts";
-import { boardColumns, COLUMNS, goalProgress } from "./lib/domain.ts";
+import { boardColumns, COLUMNS, DONE_DAYS, goalProgress } from "./lib/domain.ts";
 import type { ColumnId } from "./lib/domain.ts";
 import { matchedPrs, matchedTickets, matchesSearch, searchTerms } from "./lib/search.ts";
-
-/** Done only ever grows, so it starts with the most recent few. */
-const DONE_LIMIT = 10;
 
 export interface BoardProps {
   tasks: Task[];
@@ -27,6 +24,14 @@ export interface BoardProps {
   /** A card was dropped on a column. */
   onMove: (taskId: number, column: ColumnId) => void;
   onManageCategories: () => void;
+  /**
+   * Done only ever grows, so the database hands over its last few days. App asks it
+   * for every completed task instead while `allDone` is on, and during a search.
+   */
+  allDone: boolean;
+  onAllDone: (all: boolean) => void;
+  /** How many completed tasks were left out. */
+  olderDone: number;
 }
 
 /**
@@ -34,8 +39,7 @@ export interface BoardProps {
  * Dragging a card to another column is how a task changes status.
  */
 function TaskBoard(props: BoardProps & { lead?: ReactNode }) {
-  const { tasks, categories, today, actions, query, filter: shown } = props;
-  const [allDone, setAllDone] = useState(false);
+  const { tasks, categories, today, actions, query, filter: shown, allDone } = props;
   const terms = useMemo(() => searchTerms(query), [query]);
   const searching = terms.length > 0;
   const columns = useMemo(
@@ -81,8 +85,6 @@ function TaskBoard(props: BoardProps & { lead?: ReactNode }) {
       <Board>
         {COLUMNS.map(({ id, title }) => {
           const all = columns[id];
-          // A search shows every match, however old.
-          const visible = id === "done" && !allDone && !searching ? all.slice(0, DONE_LIMIT) : all;
           return (
             <Column
               key={id}
@@ -94,14 +96,14 @@ function TaskBoard(props: BoardProps & { lead?: ReactNode }) {
               footer={
                 id === "done" &&
                 !searching &&
-                all.length > DONE_LIMIT && (
-                  <button className="ghost" tabIndex={0} aria-expanded={allDone} onClick={() => setAllDone(!allDone)}>
-                    {allDone ? "Show fewer" : `Show ${all.length - DONE_LIMIT} more`}
+                (allDone || props.olderDone > 0) && (
+                  <button className="ghost" tabIndex={0} aria-expanded={allDone} onClick={() => props.onAllDone(!allDone)}>
+                    {allDone ? `Show the last ${DONE_DAYS} days` : "Show older"}
                   </button>
                 )
               }
             >
-              {visible.map((t) => (
+              {all.map((t) => (
                 <TaskCard
                   key={t.id}
                   task={t}

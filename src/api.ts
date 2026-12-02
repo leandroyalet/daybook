@@ -88,7 +88,10 @@ export type GoalInput = { id: number | null } & Pick<
   "title" | "description" | "target_date" | "status" | "progress"
 >;
 
-export const listTasks = () => invoke<Task[]>("list_tasks");
+/** Every pending task, and the completed ones: all of them, or only those of the last `doneDays` days. */
+export const listTasks = (doneDays: number | null) => invoke<Task[]>("list_tasks", { doneDays });
+/** How many completed tasks `listTasks` leaves out for the same `doneDays`. */
+export const countOlderDone = (doneDays: number) => invoke<number>("count_older_done", { doneDays });
 export const saveTask = (input: TaskInput) => invoke<Task>("save_task", { input });
 export const setTaskCompleted = (id: number, completed: boolean) =>
   invoke<Task>("set_task_completed", { id, completed });

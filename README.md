@@ -86,7 +86,10 @@ also shows the ticket ids it matched. `Enter` or `↓` moves from the search box
 to the first result; `Esc` on the board clears the search.
 
 Each list has "+ Add a task" at its foot. Within a column, tasks are ordered by
-due date, then priority; Done shows the most recent first.
+due date, then priority; Done shows the most recent first, and only the tasks
+completed in the last seven days, which is all the database is asked for:
+"Show older" at its foot loads the rest, and so does a search, which finds a
+completed task however old it is.
 
 ## Window
 

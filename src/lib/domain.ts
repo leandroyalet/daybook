@@ -38,6 +38,9 @@ export function boardColumns(tasks: Task[]): Record<ColumnId, Task[]> {
   return columns;
 }
 
+/** How far back the Done column goes unless asked for everything: today and the six days before. */
+export const DONE_DAYS = 7;
+
 /** Category colours. The names are stored; styles.css decides what each looks like. */
 export const COLORS = ["green", "blue", "orange", "purple", "yellow", "sky", "red", "lime", "pink", "gray"];
 
