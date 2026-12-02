@@ -1,16 +1,17 @@
 :root {
   color-scheme: light;
-  --bg: #f7f7f8;
+  --bg: #fafafa;
   --surface: #ffffff;
-  --column: #e8e8ed;
   --shadow: rgba(0, 0, 0, 0.14);
   --hover: #efeff1;
   --text: #1d1d1f;
   --muted: #63636a;
-  --border: #dedee3;
+  --border: #e3e3e7;
   --accent: #3b5bdb;
   --on-accent: #ffffff;
   --danger: #c0392b;
+  /* A select's chevron: a picture cannot take the colour of the text, so each theme has its own. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2363636a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   /* Category colours. On a light surface they are deep enough to read as a thin strip (3:1 or better). */
   --green: #1f9d68;
   --blue: #0c66e4;
@@ -28,17 +29,17 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #1b1b1d;
-    --surface: #252528;
-    --column: #0f0f11;
+    --bg: #19191b;
+    --surface: #222225;
     --shadow: rgba(0, 0, 0, 0.5);
     --hover: #303034;
     --text: #ededee;
     --muted: #9a9aa2;
-    --border: #3a3a3f;
+    --border: #323237;
     --accent: #8ea2ff;
     --on-accent: #14141a;
     --danger: #ff7b6b;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9aa2' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     --green: #4bce97;
     --blue: #579dff;
     --orange: #faa53d;
@@ -53,17 +54,17 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #1b1b1d;
-  --surface: #252528;
-  --column: #0f0f11;
+  --bg: #19191b;
+  --surface: #222225;
   --shadow: rgba(0, 0, 0, 0.5);
   --hover: #303034;
   --text: #ededee;
   --muted: #9a9aa2;
-  --border: #3a3a3f;
+  --border: #323237;
   --accent: #8ea2ff;
   --on-accent: #14141a;
   --danger: #ff7b6b;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9aa2' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --green: #4bce97;
   --blue: #579dff;
   --orange: #faa53d;
@@ -185,9 +186,42 @@ textarea {
   padding: 5px 8px;
   min-width: 0;
 }
+/* Every one-line control is the same height, whatever the browser makes of its kind. */
+input:not([type="checkbox"], [type="range"]),
+select,
+.date-button {
+  height: 30px;
+}
+/* A select is drawn like the fields beside it, with the same chevron as the rest of the icons. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 26px;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  background-size: 14px;
+}
 input,
 textarea {
   caret-color: var(--accent);
+}
+/* An icon sits in a line of words, or stands alone in a button, in the colour of the text. */
+.icon {
+  flex: none;
+  vertical-align: -0.15em;
+}
+button:has(> .icon) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+header > button:has(> .icon:only-child),
+nav button {
+  width: 30px;
+  height: 30px;
+  justify-content: center;
+  padding: 0;
 }
 ::placeholder {
   color: var(--muted);
@@ -223,9 +257,20 @@ header {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  /* Part of the page: no bar of its own, no rule under it. */
+  padding: 10px 16px 6px;
+}
+/* On the main screen a control is its words until it is pointed at: no box around each one. */
+header > button,
+.toolbar > button:not(.link, .goal-title) {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+header > button:hover,
+.toolbar > button:not(.link, .goal-title):hover {
+  background: var(--hover);
+  color: var(--text);
 }
 /* No title bar on macOS: the window's close, minimise and zoom buttons sit over the header's left end.
    In full screen they are hidden, the platform reads "mac-fullscreen", and the header starts at the edge again. */
@@ -242,10 +287,10 @@ nav button {
   background: none;
   color: var(--muted);
 }
+/* An icon cannot go bold: the page that is showing is the one with a ground under it. */
 nav button[aria-current="page"] {
   background: var(--hover);
   color: var(--text);
-  font-weight: 600;
 }
 
 /* Stops short of the full width: what is left of the header is where the window is taken hold of. */
@@ -259,7 +304,18 @@ header .theme {
 }
 .quick input {
   flex: 1;
-  background: var(--bg);
+}
+/* The two fields of the main screen are a quiet fill, and a field proper once typed in. */
+.quick input {
+  border-color: transparent;
+}
+.quick input,
+.search {
+  background: var(--hover);
+}
+.quick input:focus,
+.search:focus-within {
+  background: var(--surface);
 }
 
 main {
@@ -267,7 +323,7 @@ main {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 14px 0 0;
+  padding: 6px 0 0;
 }
 main > * {
   flex: none;
@@ -285,10 +341,50 @@ main > * {
 .toolbar > :last-child {
   margin-left: auto;
 }
+/* Which goal this board is: its own row, read from the left. */
+.toolbar.identity {
+  margin-bottom: 8px;
+}
+.toolbar.identity > :last-child {
+  margin-left: 0;
+}
+/* Above a board the categories keep to one line and scroll sideways, so the board never moves down. */
+.toolbar .filters {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* Room for a chip's focus ring, which the scroll box would otherwise clip. */
+  margin: -3px;
+  padding: 3px;
+}
+.toolbar .filters .chip {
+  flex: none;
+}
 
 .search {
   flex: 0 1 240px;
   min-width: 120px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 9px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.search input {
+  flex: 1;
+  padding-left: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  outline: none; /* the ring is the box's, below */
+  appearance: none;
+  -webkit-appearance: none;
+}
+.search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .found {
   flex: none;
@@ -332,8 +428,9 @@ main > * {
   display: flex;
   align-items: center;
   gap: 6px;
-  border-radius: 12px;
-  padding: 1px 10px 1px 8px;
+  border-color: transparent;
+  background: none;
+  padding: 1px 8px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -345,9 +442,9 @@ main > * {
   background: var(--label);
 }
 .chip[aria-pressed="true"] {
-  border-color: var(--label);
   background: color-mix(in srgb, var(--label) 20%, var(--surface));
   color: var(--text);
+  font-weight: 600;
 }
 .chip[aria-pressed="true"]:hover {
   background: color-mix(in srgb, var(--label) 30%, var(--surface));
@@ -355,22 +452,19 @@ main > * {
 
 .tabs {
   display: flex;
+  gap: 2px;
 }
 .tabs button {
-  border-radius: 0;
-  margin-left: -1px;
+  border-color: transparent;
+  background: none;
   color: var(--muted);
 }
-.tabs button:first-child {
-  border-radius: 6px 0 0 6px;
-  margin-left: 0;
-}
-.tabs button:last-child {
-  border-radius: 0 6px 6px 0;
-}
+.tabs button:hover,
 .tabs button[aria-pressed="true"] {
   background: var(--hover);
   color: var(--text);
+}
+.tabs button[aria-pressed="true"] {
   font-weight: 600;
 }
 
@@ -384,8 +478,9 @@ main > .board {
   margin: -4px 0 0;
   padding: 4px 16px 16px;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  /* Every column runs the height of the board: with no box drawn, all of it is still where a card can be dropped. */
+  align-items: stretch;
+  gap: 8px;
   overflow-x: auto;
 }
 
@@ -395,21 +490,20 @@ main > .board {
   min-width: 164px;
   max-width: 320px;
   min-height: 96px;
-  max-height: 100%;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 8px 8px;
-  border-radius: 12px;
-  background: var(--column);
+  /* No box of its own: a column is its heading and what is under it. The padding is the room a drop is shown in. */
+  padding: 8px;
+  border-radius: 10px;
 }
 /* The column a dragged card is over: tinted with the accent colour and softly ringed. */
 .column {
   transition: background-color 150ms, box-shadow 150ms;
 }
 .column.drop {
-  background: color-mix(in srgb, var(--accent) 14%, var(--column));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 /* Motion. Cards are named for view transitions, so when the board changes the
@@ -447,13 +541,25 @@ main > .board {
 .column-title {
   flex: none;
   margin: 0;
-  padding: 2px 6px;
-  border-radius: 6px;
-  font-size: 14px;
+  /* In line with the cards' text below it. */
+  padding: 0 11px 2px;
+  font-size: 13px;
   letter-spacing: 0;
   text-transform: none;
   color: var(--text);
-  overflow-wrap: anywhere;
+  /* One line whatever it says, so every column's first card starts at the same height. */
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.column-title .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.column-title .count,
+.column-title .overdue {
+  flex: none;
 }
 .count {
   margin-left: 6px;
@@ -477,18 +583,18 @@ main > .board {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  /* Room for the cards' shadow and focus ring, which the scroll box would otherwise clip. */
+  gap: 4px;
+  /* Room for the cards' focus ring, which the scroll box would otherwise clip. */
   margin: -3px;
   padding: 3px;
 }
 
 .card {
   flex: none;
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: var(--surface);
-  box-shadow: 0 1px 1px var(--shadow);
   cursor: pointer;
 }
 .card[draggable="true"] {
@@ -500,20 +606,21 @@ main > .board {
   outline-offset: -2px;
 }
 .card:hover:not(:focus) {
-  outline-color: var(--border);
+  outline: none;
+  border-color: color-mix(in srgb, var(--muted) 55%, var(--border));
 }
 
 /* Each category, as a strip of its colour. Its name is the tooltip. */
 .labels {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 6px;
+  gap: 3px;
+  margin-bottom: 5px;
 }
 .label {
-  width: 40px;
-  height: 6px;
-  border-radius: 3px;
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
   background: var(--label);
 }
 .card-title {
@@ -565,6 +672,19 @@ button.ghost:hover {
   background: var(--hover);
   color: var(--text);
 }
+/* "+ Add a task" waits out of sight until its column is pointed at or holds the focus. */
+/* What sits under the cards starts where their text does. */
+.column > button.ghost {
+  padding-left: 11px;
+}
+.column > .add {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.column:hover > .add,
+.column:focus-within > .add {
+  opacity: 1;
+}
 .composer {
   flex: none;
   display: flex;
@@ -572,7 +692,6 @@ button.ghost:hover {
 .composer input {
   flex: 1;
   padding: 7px 10px;
-  border-radius: 8px;
 }
 dialog .composer {
   gap: 8px;
@@ -722,7 +841,49 @@ dialog > form[data-save] {
 }
 /* The task's details keep one height whatever they hold, so the dialog does not jump as things are added. */
 dialog.tall {
-  height: min(680px, calc(100vh - 48px));
+  width: min(800px, calc(100vw - 32px));
+  height: min(560px, calc(100vh - 48px));
+}
+/* Side by side: what waits for Save, and what is saved as it changes. Each scrolls on its own. */
+dialog.tall .dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 10fr);
+  grid-template-rows: minmax(0, 1fr); /* the row is the body's height, so each side scrolls within it */
+  overflow: hidden;
+  padding: 0;
+}
+dialog.tall .task-main,
+dialog.tall .instant {
+  min-height: 0;
+  overflow-y: auto;
+  /* Room at the top for the focus ring of the title, which is the first thing in its column
+     and has the focus when the dialog opens: 2px of ring, 1px off the field. */
+  padding: 4px 18px 16px;
+}
+dialog.tall .instant {
+  margin: 0;
+  border-top: none;
+  border-left: 1px solid var(--border);
+}
+/* In a narrow window they go back to one column, one after the other. */
+@media (max-width: 720px) {
+  dialog.tall .dialog-body {
+    display: block;
+    overflow-y: auto;
+  }
+  dialog.tall .task-main,
+  dialog.tall .instant {
+    overflow: visible;
+  }
+  dialog.tall .task-main {
+    padding-bottom: 0;
+  }
+  dialog.tall .instant {
+    margin: 4px 18px 0;
+    padding: 12px 0 16px;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
 }
 .dialog-body {
   /* As tall as what it holds, growing to fill a dialog of set height and shrinking (then scrolling) in a short window. */
@@ -734,6 +895,168 @@ dialog.tall {
 }
 dialog p {
   overflow-wrap: anywhere;
+}
+/* As on the main screen: a field is a quiet fill, and a field proper once it has the focus;
+   only the one button that saves is filled, the rest are their words until pointed at. */
+dialog :is(input:not([type="checkbox"], [type="range"]), select, textarea) {
+  border-color: transparent;
+  background: var(--hover);
+}
+dialog :is(input:not([type="checkbox"], [type="range"]), select, textarea):focus {
+  background: var(--surface);
+}
+dialog :is(.buttons, .add, .state) > button:not(.primary, .link) {
+  border-color: transparent;
+  background: none;
+}
+dialog :is(.buttons, .add, .state) > button:not(.primary, .link, :disabled):hover {
+  background: var(--hover);
+}
+/* Among headings drawn the same way (an icon, then words), this one is a button and says so. */
+dialog .state > button:not(.link) {
+  background: var(--hover);
+}
+dialog .state > button:not(.link):hover {
+  background: color-mix(in srgb, var(--muted) 22%, var(--hover));
+}
+/* With no box around it, Delete's word is what lines up with the edge above. */
+.buttons > .danger:first-child {
+  margin-left: -11px;
+}
+/* A task's title is the heading of its details: large, and a field only when typed in.
+   What kind of dialog this is ("Task") steps back to a caption above it. */
+dialog.tall h2 {
+  padding-bottom: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.task-title {
+  display: grid;
+  /* Its text starts on the same edge as the caption above and the labels below. */
+  margin: 0 -7px 10px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+/* The hidden copy and the field share one cell and one box, so the field is as tall as the copy. */
+.task-title::after,
+dialog .task-title > textarea {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: 0; /* WebKit gives a text area a margin of its own, which would set it off from its copy */
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.task-title::after {
+  content: attr(data-text) " ";
+  visibility: hidden;
+}
+dialog .task-title > textarea {
+  resize: none;
+  overflow: hidden;
+  background: none;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+dialog .task-title > textarea:hover:not(:focus) {
+  background: var(--hover);
+}
+/* A day, or none: a button that reads as the fields beside it, and the month it opens. */
+form .field.date {
+  gap: 3px; /* as the labelled fields beside it, so their boxes start level */
+}
+.date-button {
+  border-color: transparent;
+  background: var(--hover);
+  padding: 0 8px;
+  font-size: 14px;
+  color: var(--text);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.date-button .icon,
+.date-button.unset {
+  color: var(--muted);
+}
+.calendar {
+  /* Over the dialog, where its button is (see DateField): inside the scrolling body it would be cut off. */
+  position: fixed;
+  z-index: 1;
+  width: 236px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px var(--shadow);
+  font-size: 13px;
+  color: var(--text);
+}
+.calendar button {
+  border-color: transparent;
+  background: none;
+  padding: 0;
+}
+.calendar button:hover {
+  background: var(--hover);
+}
+.calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.calendar-head button {
+  width: 28px;
+  height: 28px;
+  justify-content: center;
+  color: var(--muted);
+}
+.calendar-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-days .weekday {
+  padding: 2px 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.calendar-days button {
+  height: 28px;
+}
+/* Today is marked whether or not it is the day chosen: bold, with a rule under its number. */
+.calendar-days .today {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.calendar-days button[aria-pressed="true"],
+.calendar-days button[aria-pressed="true"]:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.calendar-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.calendar-foot button {
+  padding: 2px 8px;
+  color: var(--muted);
+}
+.calendar-foot button:hover {
+  color: var(--text);
 }
 dialog::backdrop {
   background: rgba(0, 0, 0, 0.35);
@@ -798,10 +1121,20 @@ dialog .hint {
   border: none;
   min-width: 0;
 }
+.checklist legend,
+.links legend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+:is(.checklist, .links, .categories) .remove {
+  height: 22px;
+}
 .checklist legend {
   padding: 0;
-  margin-bottom: 6px;
-  font-weight: 600;
+  margin-bottom: 5px;
+  font-size: 12px;
+  color: var(--muted);
 }
 .checklist-progress {
   display: flex;
@@ -814,6 +1147,7 @@ dialog .hint {
 }
 .checklist-progress .progress {
   flex: 1;
+  height: 3px;
 }
 .checklist ul {
   list-style: none;
@@ -835,6 +1169,7 @@ dialog .hint {
 }
 /* An item's text is a field that reads as text until it is pointed at or edited. */
 .checklist li .item {
+  height: auto;
   flex: 1;
   min-width: 0;
   margin: -1px 0;
@@ -877,8 +1212,9 @@ dialog .hint {
 }
 .links legend {
   padding: 0;
-  margin-bottom: 6px;
-  font-weight: 600;
+  margin-bottom: 5px;
+  font-size: 12px;
+  color: var(--muted);
 }
 .links ul {
   list-style: none;
@@ -891,8 +1227,9 @@ dialog .hint {
   align-items: center;
   gap: 2px;
   padding: 1px 2px 1px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 6px;
+  background: var(--hover);
   font-variant-numeric: tabular-nums;
 }
 .links li > span {
@@ -941,7 +1278,7 @@ dialog .hint {
   opacity: 0.6;
 }
 .links .add button:disabled:hover {
-  background: var(--surface);
+  background: none;
 }
 /* Always there, so a message does not make the dialog jump. */
 .links .hint {
@@ -988,8 +1325,10 @@ form .field {
 
 /* A description as it reads. The box is the text field's, so swapping the two moves nothing around it. */
 .markdown {
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 6px;
+  /* No box is drawn, so its text, not its edge, lines up with the title above. */
+  margin: 0 -9px;
   padding: 5px 8px;
   font-size: 14px;
   color: var(--text);
@@ -999,7 +1338,7 @@ form .field {
   user-select: text; /* a description is for reading, and for copying from */
 }
 .markdown:hover {
-  border-color: color-mix(in srgb, var(--muted) 60%, var(--border));
+  background: var(--hover);
 }
 /* The browser's own margins go; the space between two things is set once, below. */
 .markdown :where(h3, h4, h5, p, ul, ol, pre, hr, blockquote) {

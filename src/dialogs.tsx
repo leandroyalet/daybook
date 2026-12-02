@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import type {
   Category,
@@ -14,6 +14,9 @@ import type {
   TicketLink,
 } from "./api.ts";
 import { Chips, Markdown, Modal, ProgressBar, roveKeys } from "./components.tsx";
+import { Icon } from "./icons.tsx";
+import type { IconName } from "./icons.tsx";
+import { addDays, fromISODate, todayISO, toISODate } from "./lib/dates.ts";
 import { COLORS, COLUMNS, githubPr, goalProgress, linearTicket, prName } from "./lib/domain.ts";
 
 /**
@@ -49,6 +52,7 @@ export type PrsProps = LinksProps<PrLink>;
 /** What tells one kind of link from another: how it is recognised, shown and talked about. */
 interface LinkKind {
   legend: string;
+  icon: IconName;
   /** What one of them is called in a sentence. */
   noun: string;
   example: string;
@@ -60,6 +64,7 @@ interface LinkKind {
 
 const TICKETS: LinkKind = {
   legend: "Linear tickets",
+  icon: "ticket",
   noun: "Linear ticket",
   example: "https://linear.app/…/issue/ABC-123",
   parse: linearTicket,
@@ -68,6 +73,7 @@ const TICKETS: LinkKind = {
 
 const PRS: LinkKind = {
   legend: "Pull requests",
+  icon: "gitPullRequest",
   noun: "GitHub pull request",
   example: "https://github.com/…/…/pull/123",
   parse: githubPr,
@@ -143,6 +149,187 @@ function EditableText(props: { value: string; label: string; className?: string;
  * something in it opens as it reads; Edit, a click or Enter turns it back into
  * its text, and Preview shows it again.
  */
+/** The same day of the month `months` away, or that month's last day when it is shorter. */
+function addMonths(day: string, months: number): string {
+  const from = fromISODate(day);
+  const first = new Date(from.getFullYear(), from.getMonth() + months, 1);
+  const length = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return toISODate(new Date(first.getFullYear(), first.getMonth(), Math.min(from.getDate(), length)));
+}
+
+/** Monday first, as narrow as the language has them. 2024-01-01 was a Monday. */
+const WEEKDAYS = Array.from({ length: 7 }, (_, i) => {
+  const day = new Date(2024, 0, 1 + i);
+  return { short: day.toLocaleDateString(undefined, { weekday: "narrow" }), long: day.toLocaleDateString(undefined, { weekday: "long" }) };
+});
+
+/**
+ * A day, or none. The button says which and opens a month to pick from: the arrow
+ * keys move by day and by week, Page Up and Page Down by month, Enter picks,
+ * Escape puts the month away. Backspace on the button clears the day.
+ */
+function DateField(props: { label: string; value: string | null; onChange: (day: string | null) => void }) {
+  const today = todayISO();
+  const [open, setOpen] = useState(false);
+  /** The day the keys are on, which also decides the month shown. */
+  const [day, setDay] = useState(props.value ?? today);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const month = useRef<HTMLDivElement>(null);
+  /** The day was just moved to by a key (or the month just opened): focus goes with it. */
+  const follow = useRef(false);
+  const label = useId();
+
+  // The month is laid over the dialog, not inside its scrolling body, which would cut it off:
+  // under its button, or above it where there is no room below. Placed again whenever its
+  // height may have changed (a month of five weeks or six) or what is behind it scrolled.
+  useLayoutEffect(() => {
+    if (!open) return;
+    function place() {
+      const box = month.current;
+      const from = button.current?.getBoundingClientRect();
+      if (!box || !from) return;
+      const below = from.bottom + 4;
+      const top = below + box.offsetHeight > innerHeight - 8 ? Math.max(8, from.top - 4 - box.offsetHeight) : below;
+      box.style.top = `${top}px`;
+      box.style.left = `${Math.max(8, Math.min(from.left, innerWidth - box.offsetWidth - 8))}px`;
+    }
+    place();
+    addEventListener("resize", place);
+    document.addEventListener("scroll", place, true);
+    return () => {
+      removeEventListener("resize", place);
+      document.removeEventListener("scroll", place, true);
+    };
+  }, [open, day]);
+
+  // The keys move the focus along with the day, into another month when it comes to that.
+  // The two month buttons do not: pressed again and again, they keep the focus.
+  useEffect(() => {
+    if (!open || !follow.current) return;
+    follow.current = false;
+    root.current?.querySelector<HTMLElement>("[data-day][tabindex='0']")?.focus();
+  }, [open, day]);
+
+  function close() {
+    setOpen(false);
+    button.current?.focus();
+  }
+  function pick(value: string | null) {
+    props.onChange(value);
+    close();
+  }
+
+  const shown = fromISODate(day);
+  const first = `${day.slice(0, 8)}01`;
+  const blanks = (fromISODate(first).getDay() + 6) % 7;
+  const length = new Date(shown.getFullYear(), shown.getMonth() + 1, 0).getDate();
+  const text = props.value
+    ? fromISODate(props.value).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+    : "No date";
+
+  return (
+    <div
+      ref={root}
+      className="field date"
+      onBlur={() => {
+        // Put away once focus has gone elsewhere. Looked at a frame later: changing month
+        // replaces the day that had the focus, and the new one takes it only after that.
+        requestAnimationFrame(() => {
+          if (!root.current?.contains(document.activeElement)) setOpen(false);
+        });
+      }}
+    >
+      <span id={label}>{props.label}</span>
+      <button
+        ref={button}
+        type="button"
+        className={props.value ? "date-button" : "date-button unset"}
+        tabIndex={0}
+        aria-expanded={open}
+        aria-label={`${props.label}: ${text}`}
+        onClick={() => {
+          setDay(props.value ?? today);
+          follow.current = !open;
+          setOpen(!open);
+        }}
+        onKeyDown={(e) => {
+          if ((e.key === "Backspace" || e.key === "Delete") && props.value) props.onChange(null);
+        }}
+      >
+        <Icon name="calendar" size={14} />
+        {text}
+      </button>
+      {open && (
+        <div
+          ref={month}
+          className="calendar"
+          role="group"
+          aria-labelledby={label}
+          onKeyDown={(e) => {
+            const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+            if (e.key === "Escape") close();
+            else if (step !== undefined && (e.target as HTMLElement).matches("[data-day]")) setDay(addDays(day, step));
+            else if (e.key === "PageUp") setDay(addMonths(day, -1));
+            else if (e.key === "PageDown") setDay(addMonths(day, 1));
+            else return;
+            follow.current = e.key !== "Escape";
+            // Handled here: Escape must not go on to close the dialog around the month.
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          <div className="calendar-head">
+            <button type="button" tabIndex={0} aria-label="Previous month" onClick={() => setDay(addMonths(day, -1))}>
+              <Icon name="chevronLeft" />
+            </button>
+            <span aria-live="polite">{shown.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</span>
+            <button type="button" tabIndex={0} aria-label="Next month" onClick={() => setDay(addMonths(day, 1))}>
+              <Icon name="chevronRight" />
+            </button>
+          </div>
+          <div className="calendar-days">
+            {WEEKDAYS.map((w) => (
+              <span key={w.long} className="weekday" title={w.long} aria-hidden="true">
+                {w.short}
+              </span>
+            ))}
+            {Array.from({ length }, (_, i) => {
+              const date = addDays(first, i);
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  data-day
+                  // One tab stop in the month; the arrow keys do the rest.
+                  tabIndex={date === day ? 0 : -1}
+                  className={date === today ? "today" : undefined}
+                  style={i === 0 ? { gridColumnStart: blanks + 1 } : undefined}
+                  aria-pressed={date === props.value}
+                  aria-label={fromISODate(date).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
+                  onClick={() => pick(date)}
+                >
+                  {i + 1}
+                </button>
+              );
+            })}
+          </div>
+          <div className="calendar-foot">
+            <button type="button" tabIndex={0} onClick={() => pick(today)}>
+              Today
+            </button>
+            {props.value && (
+              <button type="button" tabIndex={0} onClick={() => pick(null)}>
+                No date
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Description(props: { value: string; onChange: (text: string) => void; onOpenLink: (url: string) => void }) {
   const written = props.value.trim() !== "";
   const [editing, setEditing] = useState(!written);
@@ -270,20 +457,29 @@ export function TaskDialog(props: {
       {/* data-save: the form Cmd/Ctrl+Enter submits, from anywhere in the dialog (see App's key handler). */}
       <form data-save onSubmit={submit}>
         <div className="dialog-body">
-          <label>
-            Title
-            <input value={form.title} onChange={(e) => set({ title: e.target.value })} required />
-          </label>
+          {/* The title is the dialog's heading: it needs no caption of its own. */}
+          <div className="task-main">
+          {/* As tall as its text: the heading is not cut short. The wrapper holds a hidden copy of
+              the text, which gives the height; the field lies over it (see styles.css). */}
+          <div className="task-title" data-text={form.title || "Title"}>
+          <textarea
+            rows={1}
+            value={form.title}
+            placeholder="Title"
+            aria-label="Title"
+            // One line of text, however many it takes to show: a pasted line break becomes a space.
+            onChange={(e) => set({ title: e.target.value.replace(/\s*\n\s*/g, " ") })}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.metaKey || e.ctrlKey) return;
+              e.preventDefault(); // as in a one-line field, Enter saves
+              e.currentTarget.form?.requestSubmit();
+            }}
+            required
+          />
+          </div>
           <Description value={form.description} onChange={(description) => set({ description })} onOpenLink={props.onOpenLink} />
           <div className="fields">
-            <label>
-              Due date
-              <input
-                type="date"
-                value={form.due_date ?? ""}
-                onChange={(e) => set({ due_date: e.target.value || null })}
-              />
-            </label>
+            <DateField label="Due date" value={form.due_date} onChange={(due_date) => set({ due_date })} />
             <label>
               Priority
               <select value={form.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>
@@ -334,13 +530,14 @@ export function TaskDialog(props: {
               />
             </div>
           )}
-          {/* Set apart from the fields above: on a saved task these are written at once, not by Save. */}
+          </div>
+          {/* Set apart from the fields beside them: on a saved task these are written at once, not by Save. */}
           {/* Focusable from code only: somewhere for focus to rest when the control that had it goes. */}
           <div className="instant" tabIndex={-1}>
             <p className="hint">
               {form.id === null
                 ? "Tickets, pull requests and the checklist are saved with the task."
-                : "What is below is saved as you change it. The fields above wait for Save."}
+                : "These are saved as you change them. The other fields wait for Save."}
             </p>
             {props.done && (
               <p className="state">
@@ -352,6 +549,7 @@ export function TaskDialog(props: {
                   </span>
                 )}
                 <button type="button" tabIndex={0} onClick={props.done.onToggle}>
+                  {!props.done.since && <Icon name="check" size={14} />}
                   {props.done.since ? "Reopen" : "Mark as done"}
                 </button>
               </p>
@@ -422,7 +620,10 @@ function Checklist(props: ChecklistProps & { text: string; onText: (text: string
 
   return (
     <fieldset className="checklist">
-      <legend>Checklist</legend>
+      <legend>
+        <Icon name="listChecks" size={14} />
+        Checklist
+      </legend>
       {items.length > 0 && (
         <div className="checklist-progress">
           <span className="percent">{percent}%</span>
@@ -450,7 +651,7 @@ function Checklist(props: ChecklistProps & { text: string; onText: (text: string
                 onDelete(item);
               }}
             >
-              ×
+              <Icon name="x" size={14} />
             </button>
           </li>
         ))}
@@ -535,7 +736,10 @@ function Links<L extends { id: number; url: string }>(
 
   return (
     <fieldset className="links">
-      <legend>{kind.legend}</legend>
+      <legend>
+        <Icon name={kind.icon} size={14} />
+        {kind.legend}
+      </legend>
       {links.length > 0 && (
         <ul ref={removed.list}>
           {links.map((link, i) => (
@@ -557,7 +761,7 @@ function Links<L extends { id: number; url: string }>(
                   onDelete(link);
                 }}
               >
-                ×
+                <Icon name="x" size={14} />
               </button>
             </li>
           ))}
@@ -633,14 +837,7 @@ export function GoalDialog(props: {
           </label>
           <Description value={form.description} onChange={(description) => set({ description })} onOpenLink={props.onOpenLink} />
           <div className="fields">
-            <label>
-              Target date
-              <input
-                type="date"
-                value={form.target_date ?? ""}
-                onChange={(e) => set({ target_date: e.target.value || null })}
-              />
-            </label>
+            <DateField label="Target date" value={form.target_date} onChange={(target_date) => set({ target_date })} />
             <label>
               Status
               <select value={form.status} onChange={(e) => set({ status: e.target.value as GoalStatus })}>
@@ -776,7 +973,7 @@ function CategoryRow(props: { category: Category; onSave: (input: CategoryInput)
         ))}
       </span>
       <button type="button" className="remove" tabIndex={0} aria-label={`Delete ${category.name}`} onClick={props.onDelete}>
-        ×
+        <Icon name="x" size={14} />
       </button>
     </li>
   );

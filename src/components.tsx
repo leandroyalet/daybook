@@ -1,5 +1,6 @@
 import { Children, createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { Icon } from "./icons.tsx";
 import { dragWindow } from "./api.ts";
 import type { Category, Goal, Task } from "./api.ts";
 import { parseMarkdown } from "./lib/markdown.ts";
@@ -68,7 +69,7 @@ export function Column(props: {
       }}
     >
       <h2 className="column-title">
-        {title}
+        <span className="name">{title}</span>
         {count !== undefined && count > 0 && <span className="count">{count}</span>}
         {overdue !== undefined && overdue > 0 && <span className="overdue">{overdue} overdue</span>}
       </h2>
@@ -86,8 +87,9 @@ function Composer({ onAdd }: { onAdd: (text: string) => Promise<boolean> }) {
 
   if (!open) {
     return (
-      <button className="ghost" tabIndex={0} onClick={() => setOpen(true)}>
-        + Add a task
+      <button className="ghost add" tabIndex={0} onClick={() => setOpen(true)}>
+        <Icon name="plus" size={14} />
+        Add a task
       </button>
     );
   }

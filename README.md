@@ -61,6 +61,9 @@ columns, and a task changes status by being **dragged to another column**:
   details or in quick add. It shows as `repo#12` and opens in your browser.
   Search finds it by repository, by number (`#12`) or by its pasted link,
   and `O` opens it when the task has no Linear ticket.
+- A **date** is picked from a month that opens under its field: the arrow
+  keys move by day and week, `Page Up` / `Page Down` by month, `Enter` picks
+  and `Esc` puts the month away. `Backspace` on the field clears the date.
 - Closing a task or goal with **unsaved edits** (Esc, Cancel or a click
   outside) asks before discarding them.
 - **Deleting a task** happens at once, and **Undo** (`Cmd/Ctrl+Z`, or the

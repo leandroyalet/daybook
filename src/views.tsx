@@ -1,3 +1,4 @@
+import { Icon } from "./icons.tsx";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { Category, Goal, GoalStatus, Task, TaskStatus } from "./api.ts";
@@ -50,11 +51,14 @@ function TaskBoard(props: BoardProps & { lead?: ReactNode }) {
 
   return (
     <>
+      {/* A goal's board says which goal it is on a row of its own, so the tools below sit where the Dashboard has them. */}
+      {props.lead && <div className="toolbar identity">{props.lead}</div>}
       <div className="toolbar">
-        {props.lead}
-        <input
+        {/* The field and its icon are one box; the ring of the field inside is drawn around both. */}
+        <label className="search">
+          <Icon name="search" size={14} />
+          <input
           type="search"
-          className="search"
           data-search
           value={query}
           onChange={(e) => props.onQuery(e.target.value)}
@@ -64,9 +68,10 @@ function TaskBoard(props: BoardProps & { lead?: ReactNode }) {
             e.preventDefault();
             document.querySelector<HTMLElement>("[data-row]")?.focus();
           }}
-          placeholder="Search tasks, ENG-123 or daybook#12…  (/)"
+          placeholder="Search…  (/)"
           aria-label="Search tasks"
         />
+        </label>
         {searching && (
           <span className="found" role="status">
             {found === 0 ? "No matches" : found === 1 ? "1 match" : `${found} matches`}
@@ -135,7 +140,8 @@ export function GoalBoardView(props: BoardProps & { goal: Goal; onBack: () => vo
       lead={
         <>
           <button className="link" tabIndex={0} onClick={onBack}>
-            ← Goals
+            <Icon name="arrowLeft" size={14} />
+            Goals
           </button>
           <button className="goal-title" tabIndex={0} title="Open goal details (E)" onClick={onEdit}>
             {goal.title}

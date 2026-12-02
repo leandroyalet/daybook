@@ -1,3 +1,5 @@
+import { Icon } from "./icons.tsx";
+import type { IconName } from "./icons.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { flushSync } from "react-dom";
@@ -64,9 +66,9 @@ interface Confirm {
 /** How long a notice stays before it clears itself. */
 const NOTICE_MS = 6000;
 
-const NAV: ["dashboard" | "goals", string][] = [
-  ["dashboard", "Dashboard"],
-  ["goals", "Goals"],
+const NAV: ["dashboard" | "goals", string, IconName][] = [
+  ["dashboard", "Dashboard", "squareKanban"],
+  ["goals", "Goals", "target"],
 ];
 
 const rows = () => [...document.querySelectorAll<HTMLElement>("[data-row]")];
@@ -666,15 +668,16 @@ export default function App() {
           The quick-add field stops short of the full width to leave a stretch to take hold of. */}
       <header data-tauri-drag-region>
         <nav data-tauri-drag-region>
-          {NAV.map(([name, label], i) => (
+          {NAV.map(([name, label, icon], i) => (
             <button
               key={name}
               aria-current={view.name === name || (name === "goals" && view.name === "goal") ? "page" : undefined}
               title={`${label} (${i + 1})`}
+              aria-label={label}
               tabIndex={0}
               onClick={() => go({ name })}
             >
-              {label}
+              <Icon name={icon} />
             </button>
           ))}
         </nav>
@@ -689,15 +692,21 @@ export default function App() {
                 void openQuickDetails();
               }
             }}
-            placeholder={shownGoal ? `Add a task to "${shownGoal.title}"…` : "Add to the Inbox…  (N)   try: Call dentist @fri !high #health"}
+            placeholder={shownGoal ? `Add a task to "${shownGoal.title}"…` : "Add to the Inbox…  (N)"}
             aria-label="Quick add task"
           />
         </form>
-        <button className="theme" title="Switch theme (T)" tabIndex={0} onClick={cycleTheme}>
-          {theme === "system" ? "Auto" : theme === "light" ? "Light" : "Dark"}
+        <button
+          className="theme"
+          title={`Theme: ${theme === "system" ? "follows the system" : theme}. Switch (T)`}
+          aria-label={`Theme: ${theme === "system" ? "follows the system" : theme}. Switch`}
+          tabIndex={0}
+          onClick={cycleTheme}
+        >
+          <Icon name={theme === "system" ? "monitor" : theme === "light" ? "sun" : "moon"} />
         </button>
         <button title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" tabIndex={0} onClick={() => openDialog({ kind: "help" })}>
-          ?
+          <Icon name="keyboard" />
         </button>
       </header>
 
