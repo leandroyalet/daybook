@@ -16,6 +16,22 @@ npm run bundle    # release build -> src-tauri/target/release/bundle/
 npm test          # UI logic tests, type-check + build, then Rust persistence tests
 ```
 
+## Releases
+
+Pushing a version tag builds the installers for macOS (one app for Apple
+silicon and Intel), Linux (`.deb`, `.rpm`, AppImage) and Windows (`.msi`,
+`.exe`) on GitHub, and attaches them to a draft release to publish by hand:
+
+```sh
+# after setting the same version in package.json, src-tauri/Cargo.toml and src-tauri/tauri.conf.json
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The workflow (`.github/workflows/release.yml`) can also be run from the
+Actions tab. The builds are not signed: macOS refuses a downloaded copy until
+`xattr -cr /Applications/Daybook.app` is run, and Windows warns before running
+the installer.
+
 ## The board
 
 Daybook follows GTD (Getting Things Done). Tasks live on a board with five
