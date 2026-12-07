@@ -23,6 +23,11 @@ fn list_tasks(store: Store, done_days: Option<u32>) -> Result<Vec<Task>, String>
 }
 
 #[tauri::command]
+fn list_done_on(store: Store, day: String) -> Result<Vec<Task>, String> {
+    with_db(&store, |db| db.list_done_on(&day))
+}
+
+#[tauri::command]
 fn count_older_done(store: Store, done_days: u32) -> Result<i64, String> {
     with_db(&store, |db| db.count_older_done(done_days))
 }
@@ -230,6 +235,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_tasks,
             count_older_done,
+            list_done_on,
             save_task,
             set_task_completed,
             set_task_status,

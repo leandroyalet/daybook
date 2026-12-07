@@ -297,8 +297,25 @@ impl Db {
         let mut stmt = self.conn.prepare(&format!(
             "{TASK_SELECT} WHERE completed_at IS NULL OR ?1 IS NULL OR completed_at >= {DONE_SINCE} ORDER BY id"
         ))?;
-        let mut tasks: Vec<Task> =
-            stmt.query_map([done_days.map(days_back)], task_from_row)?.collect::<rusqlite::Result<_>>()?;
+        let tasks = stmt.query_map([done_days.map(days_back)], task_from_row)?.collect::<rusqlite::Result<_>>()?;
+        self.with_parts(tasks)
+    }
+
+    /// The tasks completed on the local day `day` (YYYY-MM-DD), the latest first, however long ago that was.
+    pub fn list_done_on(&self, day: &str) -> Result<Vec<Task>> {
+        let day = self.date(Some(day.to_string()))?.ok_or_else(|| Error::Invalid("A day is required.".into()))?;
+        // The day's two midnights are local; 'utc' turns each into a timestamp like the stored ones.
+        let mut stmt = self.conn.prepare(&format!(
+            "{TASK_SELECT} WHERE completed_at >= strftime('%Y-%m-%dT%H:%M:%fZ', ?1, 'utc') \
+             AND completed_at < strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '+1 day', 'utc') \
+             ORDER BY completed_at DESC, id DESC"
+        ))?;
+        let tasks = stmt.query_map([day], task_from_row)?.collect::<rusqlite::Result<_>>()?;
+        self.with_parts(tasks)
+    }
+
+    /// Gives each task what it carries: its categories, checklist, tickets and pull requests.
+    fn with_parts(&self, mut tasks: Vec<Task>) -> Result<Vec<Task>> {
         let mut checklists = self.checklists(None)?;
         let mut tickets = self.tickets(None)?;
         let mut prs = self.prs(None)?;
@@ -1078,6 +1095,35 @@ mod tests {
         assert_eq!(ids(Some(30)), [pending, today, old]);
         assert_eq!(db.count_older_done(7).unwrap(), 1);
         assert_eq!(db.count_older_done(30).unwrap(), 0);
+    }
+
+    #[test]
+    fn lists_the_tasks_completed_on_a_local_day() {
+        let mut db = db();
+        let morning = db.save_task(task("Morning")).unwrap().id;
+        let evening = db.save_task(task("Late evening")).unwrap().id;
+        let before = db.save_task(task("The day before")).unwrap().id;
+        let after = db.save_task(task("The day after")).unwrap().id;
+        db.save_task(task("Pending")).unwrap();
+        db.add_ticket_link(morning, "https://linear.app/acme/issue/ENG-1/x").unwrap();
+        // Local times, stored as the UTC timestamps they are, so the test holds in any time zone.
+        let mut at = |id: i64, local: &str| {
+            db.set_task_completed(id, true).unwrap();
+            db.conn
+                .execute("UPDATE task SET completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', ?1, 'utc') WHERE id = ?2", (local, id))
+                .unwrap();
+        };
+        at(morning, "2026-11-23 09:00:00");
+        at(evening, "2026-11-23 23:30:00");
+        at(before, "2026-11-22 23:59:59");
+        at(after, "2026-11-24 00:00:00");
+
+        let done = db.list_done_on("2026-11-23").unwrap();
+        assert_eq!(done.iter().map(|t| t.id).collect::<Vec<_>>(), [evening, morning], "the latest first");
+        assert_eq!(done[1].tickets[0].ticket, "ENG-1", "with what the task carries");
+        assert!(db.list_done_on("2026-11-21").unwrap().is_empty());
+        assert!(matches!(db.list_done_on("yesterday"), Err(Error::Invalid(_))));
+        assert!(matches!(db.list_done_on("2026-02-30"), Err(Error::Invalid(_))));
     }
 
     #[test]

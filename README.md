@@ -64,6 +64,14 @@ columns, and a task changes status by being **dragged to another column**:
 - A **date** is picked from a month that opens under its field: the arrow
   keys move by day and week, `Page Up` / `Page Down` by month, `Enter` picks
   and `Esc` puts the month away. `Backspace` on the field clears the date.
+- The **day summary** (`D`) says what was done on a day: the tasks completed
+  on it, most recent first, then Next actions and Waiting for as they are
+  now. Each task comes with its Linear ticket ids and pull requests. `←` `→`
+  go a day back and forward, never past today, and a day older than the Done
+  column's seven is read from the database all the same. It covers what the
+  board covers (a goal's tasks, the category shown) and ignores the search.
+  `C` copies it as Markdown for a standup or a comment; there a pull request
+  keeps its owner (`acme/api#42`), so it links where it is pasted.
 - Closing a task or goal with **unsaved edits** (Esc, Cancel or a click
   outside) asks before discarding them.
 - **Deleting a task** happens at once, and **Undo** (`Cmd/Ctrl+Z`, or the
@@ -131,6 +139,7 @@ choice is the only thing stored elsewhere (the webview's localStorage).
 | `O`                | Open the selected task's Linear ticket, or else its pull request |
 | `C`                | Category filter (`←` `→` between categories, Space picks) |
 | `G`                | New goal                                            |
+| `D`                | Day summary (`←` `→` change the day, `C` copies it as Markdown) |
 | `J` `K` / `↓` `↑`  | Move between cards                                  |
 | `H` `L` / `←` `→`  | Move between columns                                |
 | `Shift` + `←` `→` (or `H` `L`) | Move the selected task to the next column |
@@ -166,11 +175,11 @@ open, tasks you add belong to that goal.
 src-tauri/src/db.rs     schema, migrations, validation, all SQL (+ tests)
 src-tauri/src/main.rs   the Tauri commands wrapping db.rs
 src/api.ts              typed wrappers for those commands
-src/lib/                pure logic: dates, board columns, quick-add parsing, search (+ tests)
+src/lib/                pure logic: dates, board columns, quick-add parsing, search, day summary (+ tests)
 src/App.tsx             state, keyboard handling, layout
 src/views.tsx           the GTD board (Dashboard, a goal) and the Goals screen
 src/components.tsx      board, columns, cards, progress bar, modal
-src/dialogs.tsx         task details (with checklist and tickets), goal details, categories, confirm, help
+src/dialogs.tsx         task details (with checklist and tickets), goal details, categories, day summary, confirm, help
 ```
 
 Design choices worth knowing:

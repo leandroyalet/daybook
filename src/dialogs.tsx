@@ -9,6 +9,7 @@ import type {
   GoalStatus,
   Priority,
   PrLink,
+  Task,
   TaskInput,
   TaskStatus,
   TicketLink,
@@ -18,6 +19,8 @@ import { Icon } from "./icons.tsx";
 import type { IconName } from "./icons.tsx";
 import { addDays, fromISODate, todayISO, toISODate } from "./lib/dates.ts";
 import { COLORS, COLUMNS, githubPr, goalProgress, linearTicket, prName } from "./lib/domain.ts";
+import { dayHeading, summaryMarkdown, summarySections, taskRefs } from "./lib/summary.ts";
+import type { Scope } from "./lib/summary.ts";
 
 /**
  * A task's checklist. On a saved task changes are written at once, independently of
@@ -1087,6 +1090,14 @@ const SHORTCUTS: [string, [string, string][]][] = [
     ],
   ],
   [
+    "Day summary",
+    [
+      ["D", "What was done today, with Next actions and Waiting for as they are now"],
+      ["← →", "The day before, the day after (never past today)"],
+      ["C", "Copy it as Markdown, for a standup or a comment"],
+    ],
+  ],
+  [
     "Daybook",
     [
       ["T", "Switch theme (system, light, dark)"],
@@ -1129,6 +1140,152 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
       <div className="buttons">
         <span className="spacer" />
         <button type="button" tabIndex={0} onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Puts text on the clipboard. `within` is where a stand-in field may go if the webview refuses the direct way. */
+async function copyText(text: string, within: HTMLElement): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Some webviews only copy what is selected. Inside the dialog, since everything outside an open one is inert.
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.style.cssText = "position: fixed; opacity: 0";
+    within.append(field);
+    const before = document.activeElement as HTMLElement | null;
+    field.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      field.remove();
+      before?.focus();
+    }
+  }
+}
+
+/**
+ * A day at a glance, to read out or paste: what was completed on it, then Next actions
+ * and Waiting for as they are now. ← → change the day, C copies it as Markdown.
+ */
+export function SummaryDialog(props: {
+  today: string;
+  /** The board's tasks; the day's completed ones are asked for here, since the board holds only the recent ones. */
+  tasks: Task[];
+  scope: Scope;
+  loadDone: (day: string) => Promise<Task[]>;
+  /** Reports what went wrong, or with null that it no longer is. */
+  onError: (message: string | null) => void;
+  onClose: () => void;
+}) {
+  const { today, tasks, scope, loadDone, onError } = props;
+  const [day, setDay] = useState(today);
+  const [done, setDone] = useState<{ day: string; tasks: Task[] } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  // Opened at its top, as the help is: the dialog would otherwise start at a button in its foot.
+  useEffect(() => body.current?.focus(), []);
+
+  useEffect(() => {
+    let current = true;
+    loadDone(day).then(
+      (found) => current && setDone({ day, tasks: found }),
+      (e) => current && onError(String(e)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [day, loadDone, onError]);
+
+  // Nothing of another day is shown under this one's name while its own is on the way.
+  const loaded = done?.day === day;
+  const sections = summarySections(tasks, loaded ? done.tasks : [], scope);
+  const heading = dayHeading(day, today);
+
+  function move(step: number) {
+    const next = addDays(day, step);
+    if (next > today) return;
+    setCopied(false);
+    onError(null);
+    setDay(next);
+  }
+
+  async function copy() {
+    if (!loaded || !body.current) return;
+    const ok = await copyText(summaryMarkdown(heading, sections), body.current);
+    setCopied(ok);
+    onError(ok ? null : "The summary could not be copied to the clipboard.");
+  }
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowLeft") move(-1);
+      else if (e.key === "ArrowRight") move(1);
+      else if (e.key.toLowerCase() === "c") {
+        if (!e.repeat) void copy();
+      } else return;
+      e.preventDefault();
+    }
+    // Registered again every render, so the handler works on the day now shown.
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+
+  return (
+    <Modal title={heading} onClose={props.onClose}>
+      <div className="dialog-body summary" ref={body} tabIndex={-1}>
+        {sections.map((section, i) => (
+          <section key={section.title}>
+            <h3>{section.title}</h3>
+            {i === 0 && !loaded ? null : section.tasks.length === 0 ? (
+              <p className="none">None</p>
+            ) : (
+              <ul>
+                {section.tasks.map((task) => {
+                  const refs = taskRefs(task);
+                  return (
+                    <li key={task.id}>
+                      <span>{task.title}</span>
+                      {refs.length > 0 && <span className="refs">{refs.join(" · ")}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        ))}
+      </div>
+      <div className="buttons">
+        <button type="button" tabIndex={0} title="The day before (←)" aria-label="The day before" onClick={() => move(-1)}>
+          <Icon name="chevronLeft" />
+        </button>
+        <button
+          type="button"
+          tabIndex={0}
+          title="The day after (→)"
+          aria-label="The day after"
+          // Not `disabled`: the button keeps the focus it may have, and so its place in the Tab order.
+          aria-disabled={day === today}
+          onClick={() => move(1)}
+        >
+          <Icon name="chevronRight" />
+        </button>
+        <span className="spacer" />
+        <span className="copied" role="status">
+          {copied && "Copied"}
+        </span>
+        <button type="button" tabIndex={0} title="Copy as Markdown (C)" onClick={() => void copy()}>
+          Copy
+        </button>
+        <button type="button" tabIndex={0} onClick={props.onClose}>
           Close
         </button>
       </div>

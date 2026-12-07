@@ -7,7 +7,7 @@ import * as api from "./api.ts";
 import type { Category, Goal, GoalInput, Task, TaskInput, TaskStatus } from "./api.ts";
 import { DialogError } from "./components.tsx";
 import type { Actions } from "./components.tsx";
-import { CategoriesDialog, ConfirmDialog, GoalDialog, HelpDialog, TaskDialog } from "./dialogs.tsx";
+import { CategoriesDialog, ConfirmDialog, GoalDialog, HelpDialog, SummaryDialog, TaskDialog } from "./dialogs.tsx";
 import { formatDate, inSentence, toISODate, todayISO } from "./lib/dates.ts";
 import { COLUMNS, DONE_DAYS, columnOf, findCategory, githubPr, linearTicket, nextColor, prName } from "./lib/domain.ts";
 import type { ColumnId } from "./lib/domain.ts";
@@ -25,6 +25,7 @@ type Dialog =
   | { kind: "goal"; input: GoalInput }
   | { kind: "categories" }
   | { kind: "help" }
+  | { kind: "summary" }
   | null;
 
 type PendingItem = { title: string; done: boolean };
@@ -614,6 +615,7 @@ export default function App() {
       // The category filter; with no categories yet, the button that makes some.
       else if (key === "c") document.querySelector<HTMLElement>(".toolbar .chip[tabindex='0'], [data-categories]")?.focus();
       else if (key === "g") openDialog({ kind: "goal", input: newGoal() });
+      else if (key === "d") openDialog({ kind: "summary" });
       else if (key === "j" || key === "ArrowDown") moveRow(1);
       else if (key === "k" || key === "ArrowUp") moveRow(-1);
       else if (right) moveColumn(1);
@@ -890,6 +892,17 @@ export default function App() {
         />
       )}
       {dialog?.kind === "help" && <HelpDialog onClose={closeDialog} />}
+      {dialog?.kind === "summary" && (
+        // It covers what the board covers: a goal's tasks, the category shown. The search is left out of it.
+        <SummaryDialog
+          today={today}
+          tasks={tasks}
+          scope={{ goalId: currentGoalId, categoryId: shownFilter }}
+          loadDone={api.listDoneOn}
+          onError={setError}
+          onClose={closeDialog}
+        />
+      )}
       </DialogError.Provider>
       {confirm && (
         <DialogError.Provider value={error}>

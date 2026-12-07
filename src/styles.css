@@ -1455,6 +1455,65 @@ form label.inline input[type="range"] {
   flex: 1;
 }
 
+/* The day summary: three short lists under quiet headings. It keeps some height, so going
+   from a full day to an empty one does not make the dialog jump. */
+.summary {
+  min-height: 240px;
+}
+.summary:focus {
+  outline: none; /* focused from code only, so the dialog opens at its top */
+}
+.summary section + section {
+  margin-top: 16px;
+}
+.summary h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.summary ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.summary li,
+.summary .none {
+  margin: 0;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+}
+.summary li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.summary .refs {
+  flex: none;
+  max-width: 50%;
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.summary .none {
+  color: var(--muted);
+}
+.buttons .copied {
+  align-self: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* The day after today: there, but not to be had. It keeps its place in the Tab order. */
+dialog .buttons > button[aria-disabled="true"],
+dialog .buttons > button[aria-disabled="true"]:hover {
+  opacity: 0.35;
+  background: transparent;
+  cursor: default;
+}
+
 /* Help is wider than the other dialogs, for two columns of shortcuts. */
 dialog.wide {
   width: min(840px, calc(100vw - 32px));
