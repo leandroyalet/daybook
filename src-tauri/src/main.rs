@@ -1,13 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod db;
+mod mcp;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use db::{Category, CategoryInput, ChecklistItem, Db, Goal, GoalInput, PrLink, Task, TaskInput, TicketLink};
+use db::{Category, CategoryInput, ChecklistItem, Db, Goal, GoalInput, McpSettings, PrLink, Task, TaskInput, TicketLink};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 type Store<'a> = State<'a, Mutex<Db>>;
 
@@ -181,6 +182,83 @@ fn delete_goal(store: Store, id: i64) -> Result<(), String> {
     with_db(&store, |db| db.delete_goal(id))
 }
 
+// ---- the MCP server ----
+
+/// The MCP server while it runs, and what last kept it from starting.
+#[derive(Default)]
+struct Mcp {
+    server: Option<mcp::Server>,
+    error: Option<String>,
+}
+
+/// What the settings show about the MCP server.
+#[derive(serde::Serialize)]
+struct McpStatus {
+    enabled: bool,
+    port: u16,
+    /// Why it is not running although it was asked to, if so.
+    error: Option<String>,
+}
+
+/// Starts the server on `port`. What it is asked goes to the database, and the window is told of every change.
+fn start_mcp(app: &AppHandle, port: u16) -> Result<mcp::Server, String> {
+    let app = app.clone();
+    let handler: mcp::Handler = Arc::new(move |message| {
+        let store = app.state::<Mutex<Db>>();
+        let reply = mcp::handle(&mut store.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), message);
+        if reply.changed {
+            let _ = app.emit("changed", ());
+        }
+        reply.body
+    });
+    mcp::Server::start(port, handler).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AddrInUse => format!("Port {port} is in use by another program."),
+        _ => format!("The MCP server could not start on port {port}: {e}"),
+    })
+}
+
+fn mcp_status(store: &Store, mcp: &Mcp) -> Result<McpStatus, String> {
+    let saved = with_db(store, |db| db.mcp_settings())?;
+    Ok(McpStatus { enabled: saved.enabled, port: saved.port, error: mcp.error.clone() })
+}
+
+#[tauri::command]
+fn get_mcp(store: Store, mcp: State<Mutex<Mcp>>) -> Result<McpStatus, String> {
+    mcp_status(&store, &mcp.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+}
+
+/// Turns the MCP server on or off and sets its port. A port that is not one is refused and nothing changes.
+#[tauri::command]
+fn set_mcp(app: AppHandle, store: Store, mcp: State<Mutex<Mcp>>, enabled: bool, port: String) -> Result<McpStatus, String> {
+    let port = db::parse_port(&port).map_err(|e| e.to_string())?;
+    let mut mcp = mcp.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    mcp.error = None;
+    let save = |enabled| with_db(&store, |db| db.set_mcp_settings(McpSettings { enabled, port }));
+    if !enabled {
+        mcp.server = None; // dropped, which stops it
+        save(false)?;
+    } else if mcp.server.as_ref().is_some_and(|s| s.port() == port) {
+        save(true)?;
+    } else {
+        // The new one first: if its port cannot be had, a server already running stays where it is.
+        match start_mcp(&app, port) {
+            Ok(server) => {
+                mcp.server = Some(server);
+                save(true)?;
+            }
+            Err(e) => match &mcp.server {
+                Some(running) => mcp.error = Some(format!("{e} The server stays on port {}.", running.port())),
+                None => {
+                    // Asked to be on and could not be: the switch goes back to off.
+                    save(false)?;
+                    mcp.error = Some(e);
+                }
+            },
+        }
+    }
+    mcp_status(&store, &mcp)
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -222,7 +300,21 @@ fn main() {
             let dir = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let db = Db::open(&dir.join("daybook.db"))?;
+            // The MCP server comes back if it was left on. If its port has been taken since, it is off again and says why.
+            let wanted = db.mcp_settings()?;
             app.manage(Mutex::new(db));
+            let mut mcp = Mcp::default();
+            if wanted.enabled {
+                match start_mcp(app.handle(), wanted.port) {
+                    Ok(server) => mcp.server = Some(server),
+                    Err(e) => {
+                        let store = app.state::<Mutex<Db>>();
+                        store.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_mcp_settings(McpSettings { enabled: false, ..wanted })?;
+                        mcp.error = Some(e);
+                    }
+                }
+            }
+            app.manage(Mutex::new(mcp));
             build_tray(app)?;
             Ok(())
         })
@@ -262,6 +354,8 @@ fn main() {
             list_goals,
             save_goal,
             delete_goal,
+            get_mcp,
+            set_mcp,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Daybook")

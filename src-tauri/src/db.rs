@@ -104,12 +104,36 @@ const MIGRATIONS: &[&str] = &["
         created_at TEXT NOT NULL,
         UNIQUE (task_id, pr)
     );
+", "
+    -- What the user has set, by name. For now: whether the MCP server is on, and its port.
+    CREATE TABLE setting (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    ) WITHOUT ROWID;
 "];
 
 const PRIORITIES: &[&str] = &["low", "medium", "high"];
 const GOAL_STATUSES: &[&str] = &["active", "completed", "archived"];
 const TASK_STATUSES: &[&str] = &["inbox", "next", "waiting", "someday"];
 const COLORS: &[&str] = &["green", "blue", "orange", "purple", "yellow", "sky", "red", "lime", "pink", "gray"];
+
+/// The port the MCP server listens on until the user picks another.
+pub const DEFAULT_MCP_PORT: u16 = 4747;
+
+/// Whether the MCP server is wanted, and where. Off until the user turns it on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct McpSettings {
+    pub enabled: bool,
+    pub port: u16,
+}
+
+/// A port as the user typed it: a whole number from 1024 to 65535.
+pub fn parse_port(text: &str) -> Result<u16> {
+    match text.trim().parse::<u16>() {
+        Ok(port) if port >= 1024 => Ok(port),
+        _ => Err(Error::Invalid("The port must be a whole number from 1024 to 65535.".into())),
+    }
+}
 
 /// UTC timestamp in ISO 8601 with milliseconds, e.g. 2026-01-31T09:15:00.123Z.
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
@@ -277,6 +301,12 @@ impl Db {
         Db::init(Connection::open(path)?)
     }
 
+    /// A database that lives only as long as it is held, for tests.
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> Result<Db> {
+        Db::init(Connection::open_in_memory()?)
+    }
+
     fn init(mut conn: Connection) -> Result<Db> {
         conn.pragma_update(None, "foreign_keys", true)?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -287,6 +317,49 @@ impl Db {
             tx.commit()?;
         }
         Ok(Db { conn })
+    }
+
+    // ---- settings ----
+
+    fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT value FROM setting WHERE key = ?1", [key], |r| r.get(0)).optional()?)
+    }
+
+    pub fn mcp_settings(&self) -> Result<McpSettings> {
+        Ok(McpSettings {
+            enabled: self.setting("mcp_enabled")?.as_deref() == Some("1"),
+            port: self.setting("mcp_port")?.and_then(|p| parse_port(&p).ok()).unwrap_or(DEFAULT_MCP_PORT),
+        })
+    }
+
+    pub fn set_mcp_settings(&mut self, settings: McpSettings) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for (key, value) in [("mcp_enabled", u16::from(settings.enabled)), ("mcp_port", settings.port)] {
+            tx.execute("INSERT INTO setting (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2", (key, value.to_string()))?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    // ---- days ----
+
+    /// The local day it is now, YYYY-MM-DD.
+    pub fn today(&self) -> Result<String> {
+        Ok(self.conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?)
+    }
+
+    /// A day as the day summary names it: "Thu 3 Dec", with the year when it is not this one.
+    pub fn day_heading(&self, day: &str) -> Result<String> {
+        const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        let day = self.date(Some(day.to_string()))?.ok_or_else(|| Error::Invalid("A day is required.".into()))?;
+        let (weekday, month, number, year, this_year): (i64, i64, i64, String, String) = self.conn.query_row(
+            "SELECT CAST(strftime('%w', ?1) AS INTEGER), CAST(strftime('%m', ?1) AS INTEGER), \
+             CAST(strftime('%d', ?1) AS INTEGER), strftime('%Y', ?1), strftime('%Y', 'now', 'localtime')",
+            [&day],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )?;
+        let year = if year == this_year { String::new() } else { format!(" {year}") };
+        Ok(format!("{} {number} {}{year}", WEEKDAYS[weekday as usize], MONTHS[month as usize - 1]))
     }
 
     // ---- tasks ----
@@ -854,7 +927,7 @@ fn goal_from_row(r: &Row) -> rusqlite::Result<Goal> {
 
 /// The ticket id of a Linear issue URL, upper-cased: https://linear.app/acme/issue/eng-123/fix-login -> ENG-123.
 /// None for anything else. src/lib/domain.ts has the same rule for quick add.
-fn linear_ticket(url: &str) -> Option<String> {
+pub(crate) fn linear_ticket(url: &str) -> Option<String> {
     if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return None;
     }
@@ -877,7 +950,7 @@ const NOT_A_PR: &str = "That is not a GitHub pull request link (https://github.c
 /// The pull request of a GitHub URL, as owner/repo#number in lower case:
 /// https://github.com/Acme/Daybook/pull/12/files -> acme/daybook#12.
 /// None for anything else. src/lib/domain.ts has the same rule for quick add.
-fn github_pr(url: &str) -> Option<String> {
+pub(crate) fn github_pr(url: &str) -> Option<String> {
     if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return None;
     }
@@ -1124,6 +1197,35 @@ mod tests {
         assert!(db.list_done_on("2026-11-21").unwrap().is_empty());
         assert!(matches!(db.list_done_on("yesterday"), Err(Error::Invalid(_))));
         assert!(matches!(db.list_done_on("2026-02-30"), Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn keeps_the_mcp_settings() {
+        let mut db = db();
+        assert_eq!(db.mcp_settings().unwrap(), McpSettings { enabled: false, port: 4747 }, "off, on 4747, until changed");
+        db.set_mcp_settings(McpSettings { enabled: true, port: 5000 }).unwrap();
+        assert_eq!(db.mcp_settings().unwrap(), McpSettings { enabled: true, port: 5000 });
+        db.set_mcp_settings(McpSettings { enabled: false, port: 5000 }).unwrap();
+        assert_eq!(db.mcp_settings().unwrap(), McpSettings { enabled: false, port: 5000 });
+    }
+
+    #[test]
+    fn a_port_is_a_whole_number_from_1024_to_65535() {
+        assert_eq!(parse_port("4747").unwrap(), 4747);
+        assert_eq!(parse_port(" 1024 ").unwrap(), 1024);
+        assert_eq!(parse_port("65535").unwrap(), 65535);
+        for bad in ["1023", "65536", "0", "47.5", "abc", "", "-4747"] {
+            assert!(matches!(parse_port(bad), Err(Error::Invalid(_))), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn names_a_day_for_the_summary() {
+        let db = db();
+        let this_year: String = db.conn.query_row("SELECT strftime('%Y', 'now', 'localtime')", [], |r| r.get(0)).unwrap();
+        assert_eq!(db.day_heading(&format!("{this_year}-01-01")).unwrap().split(' ').skip(1).collect::<Vec<_>>(), ["1", "Jan"]);
+        assert_eq!(db.day_heading("2020-12-03").unwrap(), "Thu 3 Dec 2020");
+        assert!(db.day_heading("soon").is_err());
     }
 
     #[test]

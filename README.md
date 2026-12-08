@@ -2,7 +2,7 @@
 
 A small, local-first desktop app for personal TODOs and long-term goals.
 Tauri 2 + Rust + SQLite underneath, React + TypeScript on top. No accounts,
-no network, no telemetry.
+no internet, no telemetry.
 
 ## Run it
 
@@ -118,6 +118,35 @@ completed in the last seven days, which is all the database is asked for:
 "Show older" at its foot loads the rest, and so does a search, which finds a
 completed task however old it is.
 
+## Agents (MCP)
+
+Daybook can serve its tasks to an agent on this computer, such as Claude Code,
+over the Model Context Protocol. It is off until you turn it on in the
+settings (`Cmd/Ctrl+,`, or the gear in the header), where the port can be
+changed too (4747 to begin with). While it is on, the settings show the
+address to give the agent:
+
+```sh
+claude mcp add --transport http daybook http://127.0.0.1:4747/mcp
+```
+
+- It listens on the loopback address only, so nothing outside this computer
+  can reach it, and a request sent by a web page is refused. Any program on
+  this computer can reach it while it is on; there is no sign-in.
+- It keeps running while the window is hidden in the tray, and comes back
+  with the app if it was left on. If its port is taken, it stays off and the
+  settings say so.
+- An agent can read (`list_tasks`, `get_task`, `day_summary`, `list_goals`,
+  `list_categories`) and add or update (`add_task`, `update_task`,
+  `move_task`, `complete_task`, `reopen_task`, `add_checklist_item`,
+  `set_checklist_item_done`, `add_ticket_link`, `add_pr_link`). Nothing
+  deletes, and goals and categories are read only.
+- A change is checked as the window checks it and refused with the same
+  message. A category or goal it names must exist already. The window shows
+  an agent's change by itself; `Cmd/Ctrl+Z` does not undo it.
+- `list_tasks` searches by the search box's rules, and `day_summary` gives
+  the day summary as Markdown, with day names in English.
+
 ## Window
 
 On macOS the window has no title bar. The close, minimise and zoom buttons sit
@@ -166,6 +195,7 @@ choice is the only thing stored elsewhere (the webview's localStorage).
 | `Esc`              | Leave a field, dismiss an error, clear the search, close a dialog, go back |
 | `Cmd/Ctrl+Enter`   | Save from inside a dialog                           |
 | `Cmd/Ctrl+I`       | In a task's details, go to "Add an item…"           |
+| `Cmd/Ctrl+,`       | Settings: the MCP server and its port               |
 | `T`                | Theme: system, light, dark                          |
 | `?`                | Shortcut help                                       |
 
@@ -189,21 +219,22 @@ open, tasks you add belong to that goal.
 
 ```
 src-tauri/src/db.rs     schema, migrations, validation, all SQL (+ tests)
-src-tauri/src/main.rs   the Tauri commands wrapping db.rs
+src-tauri/src/mcp.rs    the MCP server: its tools, and the HTTP listener on the loopback address (+ tests)
+src-tauri/src/main.rs   the Tauri commands wrapping db.rs, and the MCP server's switch
 src/api.ts              typed wrappers for those commands
 src/lib/                pure logic: dates, board columns, quick-add parsing, search, day summary (+ tests)
 src/App.tsx             state, keyboard handling, layout
 src/views.tsx           the GTD board (Dashboard, a goal) and the Goals screen
 src/components.tsx      board, columns, cards, progress bar, modal
-src/dialogs.tsx         task details (with checklist and tickets), goal details, categories, day summary, confirm, help
+src/dialogs.tsx         task details (with checklist and tickets), goal details, categories, day summary, settings, confirm, help
 ```
 
 Design choices worth knowing:
 
 - **SQLite is the only state.** The UI re-reads tasks and goals after every
   change; there is no client-side cache or state library to get out of sync.
-- **Seven tables: `task`, `goal`, `category`, `task_category`, `checklist_item`,
-  `ticket_link` and `pr_link`.** Checklist items, ticket links and pull request
+- **Eight tables: `task`, `goal`, `category`, `task_category`, `checklist_item`,
+  `ticket_link`, `pr_link` and `setting`** (the MCP server's switch and port). Checklist items, ticket links and pull request
   links belong to a task and are deleted with it. `task_category` links tasks to their categories.
   Deleting a category keeps its tasks (they lose that label).
 - **Done is not a status.** `task.status` is the list (inbox, next, waiting,
@@ -216,6 +247,11 @@ Design choices worth knowing:
 - **Deleting a goal keeps its tasks** (they are unlinked).
 - **Offline by construction.** The content security policy only allows the
   app's own files and the Tauri IPC channel, so the UI cannot reach the network.
+  The MCP server, when turned on, listens on the loopback address and calls nothing.
+- **The MCP server is hand-written**: a few hundred lines over the standard
+  library's TCP listener, one request per connection, answering in JSON. Its
+  search and day summary repeat the rules of `src/lib/` in Rust, since the
+  window may be hidden when an agent asks.
   Opening a ticket or pull request hands a stored Linear or GitHub URL to the system's browser; the UI
   passes the link's id, never an address.
 - **Schema changes** go at the end of `MIGRATIONS` in `db.rs`; `PRAGMA user_version`
