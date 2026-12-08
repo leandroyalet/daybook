@@ -7,7 +7,7 @@ import * as api from "./api.ts";
 import type { Category, Goal, GoalInput, Task, TaskInput, TaskStatus } from "./api.ts";
 import { DialogError } from "./components.tsx";
 import type { Actions } from "./components.tsx";
-import { CategoriesDialog, ConfirmDialog, GoalDialog, HelpDialog, SummaryDialog, TaskDialog } from "./dialogs.tsx";
+import { CategoriesDialog, ConfirmDialog, GoalDialog, HelpDialog, SettingsDialog, SummaryDialog, TaskDialog } from "./dialogs.tsx";
 import { formatDate, inSentence, toISODate, todayISO } from "./lib/dates.ts";
 import { COLUMNS, DONE_DAYS, columnOf, findCategory, githubPr, linearTicket, nextColor, prName } from "./lib/domain.ts";
 import type { ColumnId } from "./lib/domain.ts";
@@ -26,6 +26,7 @@ type Dialog =
   | { kind: "categories" }
   | { kind: "help" }
   | { kind: "summary" }
+  | { kind: "settings" }
   | null;
 
 type PendingItem = { title: string; done: boolean };
@@ -183,6 +184,12 @@ export default function App() {
       .finally(() => setLoaded(true));
     // Again whenever the completed tasks wanted change.
   }, [reload, everyDone]);
+
+  // An agent may change the data through the MCP server; the board then shows it without being asked.
+  useEffect(() => {
+    const listening = api.onChanged(() => void reload().catch((e) => setError(String(e))));
+    return () => void listening.then((stop) => stop());
+  }, [reload]);
 
   // "Today" can change while the app sits open overnight, in view or not.
   useEffect(() => {
@@ -553,6 +560,12 @@ export default function App() {
         }
         return;
       }
+      // Cmd/Ctrl+, opens the settings, as it does in most apps, from a text field too.
+      if (mod && !e.shiftKey && e.key === ",") {
+        e.preventDefault();
+        if (!e.repeat) openDialog({ kind: "settings" });
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       if (typing) {
@@ -706,6 +719,9 @@ export default function App() {
           onClick={cycleTheme}
         >
           <Icon name={theme === "system" ? "monitor" : theme === "light" ? "sun" : "moon"} />
+        </button>
+        <button title="Settings (⌘, or Ctrl+,)" aria-label="Settings" tabIndex={0} onClick={() => openDialog({ kind: "settings" })}>
+          <Icon name="settings" />
         </button>
         <button title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" tabIndex={0} onClick={() => openDialog({ kind: "help" })}>
           <Icon name="keyboard" />
@@ -892,6 +908,7 @@ export default function App() {
         />
       )}
       {dialog?.kind === "help" && <HelpDialog onClose={closeDialog} />}
+      {dialog?.kind === "settings" && <SettingsDialog load={api.getMcp} save={api.setMcp} onError={setError} onClose={closeDialog} />}
       {dialog?.kind === "summary" && (
         // It covers what the board covers: a goal's tasks, the category shown. The search is left out of it.
         <SummaryDialog

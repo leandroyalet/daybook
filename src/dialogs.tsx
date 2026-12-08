@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import type {
   Category,
+  McpStatus,
   CategoryInput,
   ChecklistItem,
   Goal,
@@ -1100,6 +1101,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
   [
     "Daybook",
     [
+      ["⌘/Ctrl + ,", "Settings: the MCP server and its port"],
       ["T", "Switch theme (system, light, dark)"],
       ["?", "Show this help"],
     ],
@@ -1285,6 +1287,117 @@ export function SummaryDialog(props: {
         <button type="button" tabIndex={0} title="Copy as Markdown (C)" onClick={() => void copy()}>
           Copy
         </button>
+        <button type="button" tabIndex={0} onClick={props.onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * What the user sets. For now one thing: the MCP server, through which an agent on this
+ * computer reads tasks and adds or updates them. It is off until turned on here.
+ * Both the switch and the port are saved as they change, like a task's checklist.
+ */
+export function SettingsDialog(props: {
+  load: () => Promise<McpStatus>;
+  /** Saves the switch and the port as typed; a port that is not one is refused. */
+  save: (enabled: boolean, port: string) => Promise<McpStatus>;
+  /** Reports what went wrong, or with null that it no longer is. */
+  onError: (message: string | null) => void;
+  onClose: () => void;
+}) {
+  const { load, save, onError } = props;
+  const [mcp, setMcp] = useState<McpStatus | null>(null);
+  const [port, setPort] = useState("");
+  const [copied, setCopied] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const portId = useId();
+
+  /** Shows the server as it now is, with whatever keeps it from running. */
+  const show = (now: McpStatus) => {
+    setMcp(now);
+    setPort(String(now.port));
+    onError(now.error);
+  };
+  useEffect(() => {
+    load().then(show, (e) => onError(String(e)));
+    // Once, on opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!mcp) return <Modal title="Settings" onClose={props.onClose}>{null}</Modal>;
+
+  const apply = (enabled: boolean) => {
+    setCopied(false);
+    // Refused (not a port): the message says so, and the saved port stays as it was.
+    save(enabled, port).then(show, (e) => onError(String(e)));
+  };
+  const address = `http://127.0.0.1:${mcp.port}/mcp`;
+
+  return (
+    <Modal title="Settings" onClose={props.onClose}>
+      <div className="dialog-body settings" ref={body}>
+        <h3>MCP server</h3>
+        <p className="hint">
+          Lets an agent on this computer read your tasks and add or update them. It listens on this computer only, and nothing can
+          be deleted through it.
+        </p>
+        <div className="setting">
+          <span id={`${portId}-server`}>Server</span>
+          <button
+            type="button"
+            className="toggle"
+            role="switch"
+            aria-checked={mcp.enabled}
+            aria-labelledby={`${portId}-server`}
+            tabIndex={0}
+            onClick={() => apply(!mcp.enabled)}
+          />
+          <span className="state-word">{mcp.enabled ? "On" : "Off"}</span>
+        </div>
+        <div className="setting">
+          <label htmlFor={portId}>Port</label>
+          <input
+            id={portId}
+            className="port"
+            inputMode="numeric"
+            value={port}
+            onChange={(e) => setPort(e.target.value)}
+            // Saved on leaving the field or on Enter, as a checklist item's new name is.
+            onBlur={() => port.trim() !== String(mcp.port) && apply(mcp.enabled)}
+            onKeyDown={(e) => e.key === "Enter" && port.trim() !== String(mcp.port) && apply(mcp.enabled)}
+            aria-describedby={`${portId}-range`}
+          />
+          <span id={`${portId}-range`} className="range">
+            1024 to 65535
+          </span>
+        </div>
+        {/* Always there, so it can be given to an agent before the server is turned on. */}
+        <div className="setting">
+          <span>Address</span>
+          <code>{address}</code>
+          <button
+            type="button"
+            className="ghost"
+            tabIndex={0}
+            onClick={() =>
+              void copyText(address, body.current!).then((ok) => {
+                setCopied(ok);
+                onError(ok ? null : "The address could not be copied to the clipboard.");
+              })
+            }
+          >
+            Copy
+          </button>
+          <span className="copied" role="status">
+            {copied && "Copied"}
+          </span>
+        </div>
+      </div>
+      <div className="buttons">
+        <span className="spacer" />
         <button type="button" tabIndex={0} onClick={props.onClose}>
           Close
         </button>

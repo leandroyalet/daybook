@@ -1,5 +1,6 @@
 // Thin typed wrappers over the Rust commands in src-tauri/src/main.rs.
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export type Priority = "low" | "medium" | "high";
@@ -136,6 +137,18 @@ export const deleteCategory = (id: number) => invoke<void>("delete_category", { 
 export const listGoals = () => invoke<Goal[]>("list_goals");
 export const saveGoal = (input: GoalInput) => invoke<Goal>("save_goal", { input });
 export const deleteGoal = (id: number) => invoke<void>("delete_goal", { id });
+
+/** The MCP server as the settings show it: whether it is on, its port, and why it is not running if it should be. */
+export interface McpStatus {
+  enabled: boolean;
+  port: number;
+  error: string | null;
+}
+export const getMcp = () => invoke<McpStatus>("get_mcp");
+/** Turns the MCP server on or off and sets its port, given as typed. A port that is not one is refused. */
+export const setMcp = (enabled: boolean, port: string) => invoke<McpStatus>("set_mcp", { enabled, port });
+/** Calls `then` whenever an agent has changed the data through the MCP server. Resolves to what stops it. */
+export const onChanged = (then: () => void) => listen("changed", then);
 
 /** Opens a web link from a description in the system's browser. Anything but http(s) is refused. */
 export const openLink = (url: string) => invoke<void>("open_link", { url });

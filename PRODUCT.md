@@ -22,7 +22,7 @@ any task again quickly, including by its Linear ticket id or number.
 
 ## Positioning
 
-A private, single-file task board that never touches the network. It links to
+A private, single-file task board that never touches the internet. It links to
 Linear tickets without integrating with Linear: a pasted ticket URL is stored
 and opened in the browser, and nothing is fetched or synced.
 
@@ -51,11 +51,15 @@ Capabilities:
 - Search across title, description, checklist and Linear ticket ids; a ticket
   is found by its full id or just its number.
 - A full set of keyboard shortcuts, and a system / light / dark theme switch.
+- An optional local MCP server (off by default, port set by the user) for agents on the same computer.
 
 Firm constraints, confirmed by the user:
 
-- **No network, ever.** No accounts, sync, telemetry or Linear API calls. The
-  content security policy allows only the app's own files and Tauri IPC.
+- **No internet, ever.** No accounts, sync, telemetry or Linear API calls. The
+  content security policy allows only the app's own files and Tauri IPC. One
+  local exception, off until the user turns it on: an MCP server on the
+  loopback address, through which an agent on this computer reads tasks and
+  adds or updates them. It never deletes and never calls out.
 - **Keyboard-first.** Every action stays reachable from the keyboard, and
   shortcuts are a primary way of working.
 - **Cards show the title only**, plus a colour strip per category. Everything
