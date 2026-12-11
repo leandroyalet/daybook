@@ -30,6 +30,8 @@ export interface Task {
   tickets: TicketLink[];
   /** GitHub pull requests, in the order they were attached. */
   prs: PrLink[];
+  /** Claude sessions, in the order they were attached. */
+  sessions: SessionLink[];
 }
 
 export interface ChecklistItem {
@@ -55,6 +57,16 @@ export interface PrLink {
   url: string;
   /** The pull request named by the URL, e.g. acme/daybook#12. Shown without the owner (see prName). */
   pr: string;
+}
+
+/** A Claude Code session that worked on a task: where it ran, and the id `claude --resume` takes. */
+export interface SessionLink {
+  id: number;
+  task_id: number;
+  cwd: string;
+  session: string;
+  /** Further options for `claude`, put after the id in the copied command. Empty for none. */
+  flags: string;
 }
 
 /** A named colour label. `color` is one of the palette names in lib/domain.ts. */
@@ -128,6 +140,10 @@ export const deletePrLink = (id: number) => invoke<Task>("delete_pr_link", { id 
 /** Undoes a removal. */
 export const restorePrLink = (link: PrLink) => invoke<Task>("restore_pr_link", { link });
 /** Opens the pull request in the system's default browser. */
+export const addSessionLink = (taskId: number, cwd: string, session: string, flags: string) =>
+  invoke<Task>("add_session_link", { taskId, cwd, session, flags });
+export const deleteSessionLink = (id: number) => invoke<Task>("delete_session_link", { id });
+export const restoreSessionLink = (link: SessionLink) => invoke<Task>("restore_session_link", { link });
 export const openPrLink = (id: number) => invoke<void>("open_pr_link", { id });
 
 export const listCategories = () => invoke<Category[]>("list_categories");

@@ -10,6 +10,7 @@ import type { Actions } from "./components.tsx";
 import { CategoriesDialog, ConfirmDialog, GoalDialog, HelpDialog, SettingsDialog, SummaryDialog, TaskDialog } from "./dialogs.tsx";
 import { formatDate, inSentence, toISODate, todayISO } from "./lib/dates.ts";
 import { COLUMNS, DONE_DAYS, columnOf, findCategory, githubPr, linearTicket, nextColor, prName } from "./lib/domain.ts";
+import type { SessionParts } from "./lib/domain.ts";
 import type { ColumnId } from "./lib/domain.ts";
 import { parseQuickAdd } from "./lib/quickAdd.ts";
 import { matchedTickets, matchesSearch, searchTerms } from "./lib/search.ts";
@@ -21,7 +22,7 @@ type View = { name: "dashboard" | "goals" } | { name: "goal"; id: number };
 type Dialog =
   // `created`: categories made on the way to opening the dialog, still to be mentioned once it closes.
   // `tickets`, `prs` and `checklist`: what a new task will get once it is saved and has an id to hang them on.
-  | { kind: "task"; input: TaskInput; tickets?: string[]; prs?: string[]; checklist?: PendingItem[]; created?: string[] }
+  | { kind: "task"; input: TaskInput; tickets?: string[]; prs?: string[]; sessions?: PendingSession[]; checklist?: PendingItem[]; created?: string[] }
   | { kind: "goal"; input: GoalInput }
   | { kind: "categories" }
   | { kind: "help" }
@@ -30,6 +31,7 @@ type Dialog =
   | null;
 
 type PendingItem = { title: string; done: boolean };
+type PendingSession = SessionParts;
 
 /** A passing remark. With `undo`, it offers to take back the change it reports. */
 interface Notice {
@@ -39,7 +41,7 @@ interface Notice {
 
 /**
  * A change that can be taken back: a task deleted, moved or completed, or a
- * checklist item, ticket or pull request removed from the task `taskId`.
+ * checklist item, ticket, pull request or session removed from the task `taskId`.
  */
 interface Change {
   taskId: number;
@@ -414,10 +416,17 @@ export default function App() {
   }
 
   /** Saves a task, then gives it Linear tickets, pull requests and checklist items. Resolves to the task as it ended up. */
-  async function saveTask(input: TaskInput, urls: string[], prs: string[] = [], items: PendingItem[] = []): Promise<Task> {
+  async function saveTask(
+    input: TaskInput,
+    urls: string[],
+    prs: string[] = [],
+    items: PendingItem[] = [],
+    sessions: PendingSession[] = [],
+  ): Promise<Task> {
     let saved = await api.saveTask(input);
     for (const url of urls) saved = await api.addTicketLink(saved.id, url);
     for (const url of prs) saved = await api.addPrLink(saved.id, url);
+    for (const s of sessions) saved = await api.addSessionLink(saved.id, s.cwd, s.session, s.flags);
     for (const item of items) {
       saved = await api.addChecklistItem(saved.id, item.title);
       if (item.done) saved = await api.setChecklistItemDone(saved.checklist[saved.checklist.length - 1].id, true);
@@ -671,9 +680,10 @@ export default function App() {
   // A new task has no id to attach tickets or checklist items to yet, so they wait in the dialog until it is saved.
   const pendingTickets = dialog?.kind === "task" && dialog.input.id === null ? (dialog.tickets ?? []) : [];
   const pendingPrs = dialog?.kind === "task" && dialog.input.id === null ? (dialog.prs ?? []) : [];
+  const pendingSessions = dialog?.kind === "task" && dialog.input.id === null ? (dialog.sessions ?? []) : [];
   const pendingItems = dialog?.kind === "task" && dialog.input.id === null ? (dialog.checklist ?? []) : [];
   const openGoal = dialog?.kind === "goal" ? goals.find((g) => g.id === dialog.input.id) : undefined;
-  // In a task's details, undo reaches only the item, ticket or pull request last removed from that task.
+  // In a task's details, undo reaches only the item, ticket, pull request or session last removed from that task.
   const lastChange = changes[changes.length - 1];
   const dialogUndo = openTask && !confirm && lastChange && !lastChange.whole && lastChange.taskId === openTask.id ? lastChange : undefined;
 
@@ -850,6 +860,28 @@ export default function App() {
                   }
                 : undefined
           }
+          sessions={
+            openTask
+              ? {
+                  sessions: openTask.sessions,
+                  onAdd: (s) => run(() => api.addSessionLink(openTask.id, s.cwd, s.session, s.flags)),
+                  onDelete: (link) =>
+                    void run(() => api.deleteSessionLink(link.id)).then((ok) => {
+                      const name = `the session ${link.session.slice(0, 8)}`;
+                      if (ok) remember({ taskId: openTask.id, whole: false, did: `Removed ${name}.`, undone: `Restored ${name} to "${openTask.title}".`, revert: () => api.restoreSessionLink(link) });
+                    }),
+                }
+              : dialog.input.id === null
+                ? {
+                    sessions: pendingSessions.map((s, i) => ({ id: -1 - i, task_id: 0, ...s })),
+                    onAdd: async (s) => {
+                      setDialog({ ...dialog, sessions: [...pendingSessions, s] });
+                      return true;
+                    },
+                    onDelete: (link) => setDialog({ ...dialog, sessions: pendingSessions.filter((s) => s.session !== link.session) }),
+                  }
+                : undefined
+          }
           done={
             openTask && {
               since: openTask.completed_at && inSentence(formatDate(toISODate(new Date(openTask.completed_at)), today)),
@@ -869,7 +901,7 @@ export default function App() {
             let saved: Task | undefined;
             closing.current = true;
             const ok = await run(async () => {
-              saved = await saveTask(input, urls, prs, items);
+              saved = await saveTask(input, urls, prs, items, [...pendingSessions, ...typed.sessions]);
               restoreTask.current = saved.id; // the selection stays with the card, wherever the edit sent it
             });
             closing.current = false;

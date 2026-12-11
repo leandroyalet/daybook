@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Category, Goal, Task } from "../api.ts";
 import { addDays, formatDate, isValidISODate } from "./dates.ts";
-import { boardColumns, COLORS, compareTasks, findCategory, githubPr, goalProgress, linearTicket, nextColor, prName } from "./domain.ts";
+import { boardColumns, COLORS, compareTasks, findCategory, claudeSession, githubPr, goalProgress, linearTicket, nextColor, NOT_A_DIRECTORY, NOT_A_SESSION, NOT_FLAGS, prName, resumeCommand } from "./domain.ts";
 import { parseQuickAdd } from "./quickAdd.ts";
 import { matchedPrs, matchedTickets, matchesSearch, searchTerms } from "./search.ts";
 
@@ -25,6 +25,7 @@ function task(patch: Partial<Task> = {}): Task {
     checklist: [],
     tickets: [],
     prs: [],
+    sessions: [],
     ...patch,
   };
 }
@@ -278,4 +279,25 @@ test("search: a pull request is found by its repository, its number or its link"
   assert.deepEqual(search("https://github.com/Acme/Daybook/pull/31/files"), ["Rotate keys"], "a pasted link");
   assert.deepEqual(matchedPrs(tasks[1], searchTerms("daybook")), ["daybook#31"]);
   assert.deepEqual(matchedPrs(tasks[1], searchTerms("keys")), [], "matched by its title, not a pull request");
+});
+
+test("a Claude session is a full path and a one-word id", () => {
+  assert.deepEqual(claudeSession(" /Users/me/my projects/api ", " abc-123_x "), { cwd: "/Users/me/my projects/api", session: "abc-123_x", flags: "" });
+  assert.deepEqual(claudeSession("/x", "abc", " --model opus --add-dir ../web "), { cwd: "/x", session: "abc", flags: "--model opus --add-dir ../web" });
+  for (const flags of ["--model opus; rm -rf x", "--model $(whoami)", "--name 'my session'", "--model opus && ls", "--a\n--b", "--a\t--b"])
+    assert.equal(claudeSession("/x", "abc", flags), NOT_FLAGS, flags);
+  assert.deepEqual(claudeSession("C:\\work\\api", "3f2a9c1e-7b4d-4e8a-9c2f-5d6e7f8a9b0c"), {
+    cwd: "C:\\work\\api",
+    session: "3f2a9c1e-7b4d-4e8a-9c2f-5d6e7f8a9b0c",
+    flags: "",
+  });
+  for (const cwd of ["git/api", "~/git/api", "", "/Users/me\nrm -rf x", "1:/x"]) assert.equal(claudeSession(cwd, "abc-123"), NOT_A_DIRECTORY, cwd);
+  for (const id of ["", "abc 123", "abc;rm -rf", "$(whoami)", "--dangerously-skip-permissions", "sesión"])
+    assert.equal(claudeSession("/Users/me", id), NOT_A_SESSION, id);
+});
+
+test("the resume command quotes the directory", () => {
+  assert.equal(resumeCommand("/Users/me/my projects/api", "abc-123"), "cd '/Users/me/my projects/api' && claude --resume abc-123");
+  assert.equal(resumeCommand("/Users/me/git/api", "abc-123", "--model opus"), "cd '/Users/me/git/api' && claude --resume abc-123 --model opus");
+  assert.equal(resumeCommand("/Users/me/it's here", "abc"), "cd '/Users/me/it'\\''s here' && claude --resume abc");
 });

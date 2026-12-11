@@ -1290,6 +1290,49 @@ dialog .hint {
   color: var(--danger);
 }
 
+/* A Claude session is two things to read, so each gets a row of its own, not a chip. */
+.sessions ul {
+  display: grid;
+  gap: 6px;
+}
+.sessions li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 2px;
+  padding: 4px 2px 4px 8px;
+}
+.sessions li > :is(.where, code) {
+  grid-column: 1;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.sessions li code {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sessions li > button {
+  grid-row: 1 / span 3;
+}
+.sessions .copy {
+  height: 22px;
+  border: none;
+  background: none;
+  padding: 0 4px;
+  color: var(--muted);
+}
+.sessions .copy:hover {
+  color: var(--text);
+}
+/* The directory is the long one and gets the row; the id, the flags and the button share the next. */
+.sessions .add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+.sessions .add input:first-child {
+  grid-column: 1 / -1;
+}
+
 form label {
   display: flex;
   flex-direction: column;

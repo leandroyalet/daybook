@@ -77,6 +77,16 @@ columns, and a task changes status by being **dragged to another column**:
   details or in quick add. It shows as `repo#12` and opens in your browser.
   Search finds it by repository, by number (`#12`) or by its pasted link,
   and `O` opens it when the task has no Linear ticket.
+- A task can have **Claude sessions** attached: the directory a Claude Code
+  session ran in and its session ID, entered in the task's details. Each one
+  has a copy button that gives the line that resumes it,
+  `cd '/the/directory' && claude --resume <session ID>`, to paste in a
+  terminal. Daybook never runs it. A session can carry **flags**, further
+  options for `claude` such as `--model opus`, which go at the end of that
+  line; they are plain words only (letters, digits, spaces and `- _ = . , /`).
+  The line is the same on every system; on Windows it is meant for
+  PowerShell 7 or later, which understands `&&`. A session can also attach itself to the
+  task it is working on, over MCP (`add_session_link`).
 - A **date** is picked from a month that opens under its field: the arrow
   keys move by day and week, `Page Up` / `Page Down` by month, `Enter` picks
   and `Esc` puts the month away. `Backspace` on the field clears the date.
@@ -94,7 +104,7 @@ columns, and a task changes status by being **dragged to another column**:
   button in the notice) brings it back whole. Undo also takes back a move
   or a completion, and is remembered until the app quits: pressed again,
   it takes back the change before. In a task's details it puts back the
-  checklist item or ticket last removed from that task.
+  checklist item, ticket, pull request or session last removed from that task.
 - **Save** in a task's details also takes whatever is still typed in
   "Add an item…" or the ticket field, and `Cmd/Ctrl+I` jumps to
   "Add an item…". Deleting a goal or a category cannot be undone, so those ask first,
@@ -136,16 +146,29 @@ claude mcp add --transport http daybook http://127.0.0.1:4747/mcp
 - It keeps running while the window is hidden in the tray, and comes back
   with the app if it was left on. If its port is taken, it stays off and the
   settings say so.
-- An agent can read (`list_tasks`, `get_task`, `day_summary`, `list_goals`,
-  `list_categories`) and add or update (`add_task`, `update_task`,
-  `move_task`, `complete_task`, `reopen_task`, `add_checklist_item`,
-  `set_checklist_item_done`, `add_ticket_link`, `add_pr_link`). Nothing
-  deletes, and goals and categories are read only.
+- An agent can read (`list_tasks`, `search_tasks`, `get_task`,
+  `day_summary`, `list_goals`, `list_categories`) and add or update
+  (`add_task`, `update_task`, `move_task`, `complete_task`, `reopen_task`,
+  `add_checklist_item`, `set_checklist_item_done`, `set_checklist`,
+  `add_ticket_link`, `add_pr_link`, `add_session_link`). No task, goal or
+  category is deleted, and goals and categories are read only.
+  `set_checklist` replaces a task's checklist, so it is the one tool that
+  removes something.
+- `add_task` and `update_task` take a checklist, Linear ticket links and
+  pull requests in the same call. A pull request can be written as
+  `owner/repo#123`.
 - A change is checked as the window checks it and refused with the same
   message. A category or goal it names must exist already. The window shows
   an agent's change by itself; `Cmd/Ctrl+Z` does not undo it.
 - `list_tasks` searches by the search box's rules, and `day_summary` gives
   the day summary as Markdown, with day names in English.
+- `search_tasks` is the looser search: one matching word is enough, the
+  tasks holding more of the words come first, and it also reads Claude
+  sessions, category names and the goal's title. It returns whole tasks, 20
+  at most unless asked otherwise.
+- Daybook never asks Linear anything. An agent that can read Linear finds a
+  ticket's tasks with the `ticket` of `list_tasks` and completes them when
+  the ticket is Done; the server's instructions tell it so.
 
 ## Window
 
@@ -191,7 +214,7 @@ choice is the only thing stored elsewhere (the webview's localStorage).
 | `X` / `Space`      | Complete or reopen the selected task                |
 | `Enter` / `E`      | Open the task; on a goal, Enter opens, E: details   |
 | `Backspace` / `Delete` | Delete the selected task at once; a goal asks first |
-| `Cmd/Ctrl+Z`       | Undo the last move, completion or delete; in a task's details, the last removed item, ticket or pull request |
+| `Cmd/Ctrl+Z`       | Undo the last move, completion or delete; in a task's details, the last removed item, ticket, pull request or session |
 | `Esc`              | Leave a field, dismiss an error, clear the search, close a dialog, go back |
 | `Cmd/Ctrl+Enter`   | Save from inside a dialog                           |
 | `Cmd/Ctrl+I`       | In a task's details, go to "Add an item…"           |
@@ -233,9 +256,9 @@ Design choices worth knowing:
 
 - **SQLite is the only state.** The UI re-reads tasks and goals after every
   change; there is no client-side cache or state library to get out of sync.
-- **Eight tables: `task`, `goal`, `category`, `task_category`, `checklist_item`,
-  `ticket_link`, `pr_link` and `setting`** (the MCP server's switch and port). Checklist items, ticket links and pull request
-  links belong to a task and are deleted with it. `task_category` links tasks to their categories.
+- **Nine tables: `task`, `goal`, `category`, `task_category`, `checklist_item`,
+  `ticket_link`, `pr_link`, `session_link` and `setting`** (the MCP server's switch and port). Checklist items, ticket links, pull request
+  links and Claude sessions belong to a task and are deleted with it. `task_category` links tasks to their categories.
   Deleting a category keeps its tasks (they lose that label).
 - **Done is not a status.** `task.status` is the list (inbox, next, waiting,
   someday); a task is done while `completed_at` is set. So a reopened task

@@ -5,7 +5,7 @@ mod mcp;
 
 use std::sync::{Arc, Mutex};
 
-use db::{Category, CategoryInput, ChecklistItem, Db, Goal, GoalInput, McpSettings, PrLink, Task, TaskInput, TicketLink};
+use db::{Category, CategoryInput, ChecklistItem, Db, Goal, GoalInput, McpSettings, PrLink, SessionLink, Task, TaskInput, TicketLink};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
@@ -142,6 +142,21 @@ fn delete_pr_link(store: Store, id: i64) -> Result<Task, String> {
 #[tauri::command]
 fn restore_pr_link(store: Store, link: PrLink) -> Result<Task, String> {
     with_db(&store, |db| db.restore_pr_link(link))
+}
+
+#[tauri::command]
+fn add_session_link(store: Store, task_id: i64, cwd: String, session: String, flags: String) -> Result<Task, String> {
+    with_db(&store, |db| db.add_session_link(task_id, &cwd, &session, &flags))
+}
+
+#[tauri::command]
+fn delete_session_link(store: Store, id: i64) -> Result<Task, String> {
+    with_db(&store, |db| db.delete_session_link(id))
+}
+
+#[tauri::command]
+fn restore_session_link(store: Store, link: SessionLink) -> Result<Task, String> {
+    with_db(&store, |db| db.restore_session_link(link))
 }
 
 /// Opens the pull request in the system's default browser. Like a ticket, by the link's
@@ -348,6 +363,9 @@ fn main() {
             delete_pr_link,
             restore_pr_link,
             open_pr_link,
+            add_session_link,
+            delete_session_link,
+            restore_session_link,
             list_categories,
             save_category,
             delete_category,

@@ -20,6 +20,7 @@ function task(title: string, patch: Partial<Task> = {}): Task {
     checklist: [],
     tickets: [],
     prs: [],
+    sessions: [],
     ...patch,
   };
 }

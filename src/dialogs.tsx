@@ -10,6 +10,7 @@ import type {
   GoalStatus,
   Priority,
   PrLink,
+  SessionLink,
   Task,
   TaskInput,
   TaskStatus,
@@ -19,7 +20,8 @@ import { Chips, Markdown, Modal, ProgressBar, roveKeys } from "./components.tsx"
 import { Icon } from "./icons.tsx";
 import type { IconName } from "./icons.tsx";
 import { addDays, fromISODate, todayISO, toISODate } from "./lib/dates.ts";
-import { COLORS, COLUMNS, githubPr, goalProgress, linearTicket, prName } from "./lib/domain.ts";
+import { COLORS, COLUMNS, claudeSession, githubPr, goalProgress, linearTicket, NOT_A_SESSION, NOT_FLAGS, prName, resumeCommand } from "./lib/domain.ts";
+import type { SessionParts } from "./lib/domain.ts";
 import { dayHeading, summaryMarkdown, summarySections, taskRefs } from "./lib/summary.ts";
 import type { Scope } from "./lib/summary.ts";
 
@@ -52,6 +54,17 @@ export interface LinksProps<L> {
 }
 export type TicketsProps = LinksProps<TicketLink>;
 export type PrsProps = LinksProps<PrLink>;
+
+/**
+ * A task's Claude sessions. Like its links: written at once on a saved task, kept in
+ * the dialog until Save on a new one.
+ */
+export interface SessionsProps {
+  sessions: SessionLink[];
+  /** Attaches a valid session the task does not have yet; resolves to true once done. */
+  onAdd: (session: SessionParts) => Promise<boolean>;
+  onDelete: (link: SessionLink) => void;
+}
 
 /** What tells one kind of link from another: how it is recognised, shown and talked about. */
 interface LinkKind {
@@ -408,14 +421,15 @@ export function TaskDialog(props: {
   checklist?: ChecklistProps;
   tickets?: TicketsProps;
   prs?: PrsProps;
+  sessions?: SessionsProps;
   /** A saved task's place on the board: `since` is the day it was completed, null while it is pending. */
   done?: { since: string | null; list: string; onToggle: () => void };
-  /** The item, ticket or pull request last removed from this task, which can be put back. */
+  /** The item, ticket, pull request or session last removed from this task, which can be put back. */
   undo?: { text: string; onUndo: () => void };
   /** Opens a link from the description in the system's browser. */
   onOpenLink: (url: string) => void;
   /** `typed`: what was left in the add fields without being entered, to be saved along with the task. */
-  onSave: (input: TaskInput, typed: { item: string; tickets: string[]; prs: string[] }) => void;
+  onSave: (input: TaskInput, typed: { item: string; tickets: string[]; prs: string[]; sessions: SessionParts[] }) => void;
   onDelete?: () => void;
   /** Asked to close; `dirty` says there are edits that Save has not written. */
   onClose: (dirty: boolean) => void;
@@ -427,20 +441,26 @@ export function TaskDialog(props: {
   const [item, setItem] = useState("");
   const [ticket, setTicket] = useState("");
   const [pr, setPr] = useState("");
+  const [cwd, setCwd] = useState("");
+  const [session, setSession] = useState("");
+  const [flags, setFlags] = useState("");
   /** The link field Save found something in that is not a link of its kind. */
   const [refused, setRefused] = useState<"ticket" | "pr" | null>(null);
+  /** Why Save would not take what is typed in the session fields. */
+  const [refusedSession, setRefusedSession] = useState<string | null>(null);
   // On a new task, links and the checklist wait for Save too, so a change to any is an unsaved edit.
   const waiting =
     form.id === null
       ? JSON.stringify([
           props.tickets?.links.map((l) => l.url),
           props.prs?.links.map((l) => l.url),
+          props.sessions?.sessions.map((s) => [s.cwd, s.session, s.flags]),
           props.checklist?.items.map((i) => [i.title, i.done]),
         ])
       : "";
   const [waitingAtOpen] = useState(waiting);
   const dirty =
-    !sameFields(inOrder(form), inOrder(props.initial)) || waiting !== waitingAtOpen || [item, ticket, pr].some((text) => text.trim() !== "");
+    !sameFields(inOrder(form), inOrder(props.initial)) || waiting !== waitingAtOpen || [item, ticket, pr, cwd, session, flags].some((text) => text.trim() !== "");
   const close = () => props.onClose(dirty);
   // Offer active goals, plus whatever goal the task is already linked to.
   const goals = props.goals.filter((g) => g.status === "active" || g.id === props.initial.goal_id);
@@ -453,7 +473,14 @@ export function TaskDialog(props: {
     if (!tickets) return setRefused("ticket");
     const prs = typedLinks(PRS, pr, props.prs?.links ?? []);
     if (!prs) return setRefused("pr");
-    props.onSave(form, { item: item.trim(), tickets, prs });
+    // The same goes for a session: its directory and its id, or nothing at all.
+    const sessions: SessionParts[] = [];
+    if (cwd.trim() || session.trim() || flags.trim()) {
+      const typed = claudeSession(cwd, session, flags);
+      if (typeof typed === "string") return setRefusedSession(typed);
+      if (!props.sessions?.sessions.some((s) => s.session === typed.session)) sessions.push(typed);
+    }
+    props.onSave(form, { item: item.trim(), tickets, prs, sessions });
   }
 
   return (
@@ -540,7 +567,7 @@ export function TaskDialog(props: {
           <div className="instant" tabIndex={-1}>
             <p className="hint">
               {form.id === null
-                ? "Tickets, pull requests and the checklist are saved with the task."
+                ? "Tickets, pull requests, the checklist and sessions are saved with the task."
                 : "These are saved as you change them. The other fields wait for Save."}
             </p>
             {props.done && (
@@ -583,6 +610,27 @@ export function TaskDialog(props: {
               />
             )}
             {props.checklist && <Checklist {...props.checklist} text={item} onText={setItem} />}
+            {props.sessions && (
+              <Sessions
+                {...props.sessions}
+                cwd={cwd}
+                session={session}
+                refused={refusedSession}
+                onCwd={(text) => {
+                  setCwd(text);
+                  setRefusedSession(null);
+                }}
+                onSession={(text) => {
+                  setSession(text);
+                  setRefusedSession(null);
+                }}
+                flags={flags}
+                onFlags={(text) => {
+                  setFlags(text);
+                  setRefusedSession(null);
+                }}
+              />
+            )}
             {props.undo && (
               <p className="state" role="status">
                 <span>{props.undo.text}</span>
@@ -799,6 +847,162 @@ function Links<L extends { id: number; url: string }>(
         />
         <button type="button" tabIndex={0} disabled={!ready} onClick={() => void attach(text)}>
           {ready ? `Attach ${ready.map(name).join(", ")}` : "Attach"}
+        </button>
+      </div>
+      <p className={note?.error ? "hint error-text" : "hint"} role="status">
+        {note?.text}
+      </p>
+    </fieldset>
+  );
+}
+
+/**
+ * The Claude Code sessions that worked on the task. Each shows where it ran and its id,
+ * and gives the line that resumes it in a terminal. The app never runs anything itself.
+ */
+function Sessions(
+  props: SessionsProps & {
+    cwd: string;
+    session: string;
+    flags: string;
+    refused: string | null;
+    onCwd: (text: string) => void;
+    onSession: (text: string) => void;
+    onFlags: (text: string) => void;
+  },
+) {
+  const { sessions, onAdd, onDelete, cwd, session, flags } = props;
+  const [note, setNote] = useState<{ error: boolean; text: string } | null>(null);
+  const box = useRef<HTMLFieldSetElement>(null);
+  const where = useRef<HTMLInputElement>(null);
+  const which = useRef<HTMLInputElement>(null);
+  const how = useRef<HTMLInputElement>(null);
+  const removed = useFocusAfterRemoval(sessions.length, where);
+
+  /** Says what is wrong in the field it is about. */
+  function refuse(message: string) {
+    setNote({ error: true, text: message });
+    (message === NOT_A_SESSION ? which : message === NOT_FLAGS ? how : where).current?.focus();
+  }
+  // Save found the fields half filled or not valid: say so here, where it can be fixed.
+  useEffect(() => {
+    if (props.refused) refuse(props.refused);
+  }, [props.refused]);
+
+  async function attach() {
+    const parts = claudeSession(cwd, session, flags);
+    if (typeof parts === "string") return refuse(parts);
+    const have = sessions.some((s) => s.session === parts.session);
+    if (!have && !(await onAdd(parts))) return; // the app shows why; the text stays to be fixed
+    props.onCwd("");
+    props.onSession("");
+    props.onFlags("");
+    setNote(have ? { error: false, text: `${parts.session} is already attached.` } : null);
+    where.current?.focus();
+  }
+
+  async function copy(link: SessionLink) {
+    const copied = await copyText(resumeCommand(link.cwd, link.session, link.flags), box.current!);
+    setNote(copied ? { error: false, text: "Copied. Paste it in a terminal to resume the session." } : { error: true, text: "The command could not be copied." });
+  }
+
+  // Plain Enter attaches the session; it must not submit the task form around it.
+  const onEnter = (e: React.KeyboardEvent) => {
+    if (e.key !== "Enter" || e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    if (cwd.trim() || session.trim() || flags.trim()) void attach();
+  };
+  const wrong = note?.error ? (note.text === NOT_A_SESSION ? "session" : note.text === NOT_FLAGS ? "flags" : "cwd") : null;
+
+  return (
+    <fieldset className="links sessions" ref={box}>
+      <legend>
+        <Icon name="terminal" size={14} />
+        Claude sessions
+      </legend>
+      {sessions.length > 0 && (
+        <ul ref={removed.list}>
+          {sessions.map((link, i) => (
+            <li key={link.id}>
+              <span className="where">{link.cwd}</span>
+              <code>{link.session}</code>
+              {link.flags && <code className="flags">{link.flags}</code>}
+              <button
+                type="button"
+                className="copy"
+                tabIndex={0}
+                aria-label={`Copy the command that resumes ${link.session}`}
+                title={`Copy the command that resumes it\n${resumeCommand(link.cwd, link.session, link.flags)}`}
+                onClick={() => void copy(link)}
+              >
+                <Icon name="copy" size={14} />
+              </button>
+              <button
+                type="button"
+                className="remove"
+                tabIndex={0}
+                aria-label={`Remove the session ${link.session}`}
+                onClick={() => {
+                  removed.mark(i);
+                  setNote(null);
+                  onDelete(link);
+                }}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="add">
+        <input
+          ref={where}
+          value={cwd}
+          placeholder="Working directory"
+          aria-label="Working directory of the session"
+          aria-invalid={wrong === "cwd"}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(e) => {
+            props.onCwd(e.target.value);
+            setNote(null);
+          }}
+          onKeyDown={onEnter}
+        />
+        <input
+          ref={which}
+          value={session}
+          placeholder="Session ID"
+          aria-label="Session ID"
+          aria-invalid={wrong === "session"}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(e) => {
+            props.onSession(e.target.value);
+            setNote(null);
+          }}
+          onKeyDown={onEnter}
+        />
+        <input
+          ref={how}
+          value={flags}
+          placeholder="Flags (optional)"
+          title="Options added after the session ID, such as --model opus"
+          aria-label="Flags for the claude command, optional"
+          aria-invalid={wrong === "flags"}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(e) => {
+            props.onFlags(e.target.value);
+            setNote(null);
+          }}
+          onKeyDown={onEnter}
+        />
+        <button type="button" tabIndex={0} disabled={!cwd.trim() || !session.trim()} onClick={() => void attach()}>
+          Add
         </button>
       </div>
       <p className={note?.error ? "hint error-text" : "hint"} role="status">
@@ -1078,7 +1282,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
     [
       ["⌘/Ctrl + Enter", "Save, from anywhere in the dialog"],
       ["⌘/Ctrl + I", "Go to “Add an item…” in the checklist"],
-      ["⌘/Ctrl + Z", "Put back the checklist item, ticket or pull request just removed"],
+      ["⌘/Ctrl + Z", "Put back the checklist item, ticket, pull request or session just removed"],
     ],
   ],
   [

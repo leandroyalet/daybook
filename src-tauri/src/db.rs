@@ -110,6 +110,18 @@ const MIGRATIONS: &[&str] = &["
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
     ) WITHOUT ROWID;
+", "
+    -- Claude Code sessions attached to a task: where the session ran and its id, which
+    -- is what `claude --resume` needs, with any further options for it. A task holds each session once.
+    CREATE TABLE session_link (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id    INTEGER NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+        cwd        TEXT NOT NULL,
+        session    TEXT NOT NULL,
+        flags      TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        UNIQUE (task_id, session)
+    );
 "];
 
 const PRIORITIES: &[&str] = &["low", "medium", "high"];
@@ -205,6 +217,9 @@ pub struct Task {
     pub tickets: Vec<TicketLink>,
     /// GitHub pull requests in the order they were attached.
     pub prs: Vec<PrLink>,
+    /// Claude sessions in the order they were attached.
+    #[serde(default)]
+    pub sessions: Vec<SessionLink>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -233,6 +248,21 @@ pub struct PrLink {
     pub url: String,
     /// The pull request named by the URL, e.g. acme/daybook#12.
     pub pr: String,
+}
+
+/// A Claude Code session that worked on the task. The UI shows both parts and builds
+/// the command that resumes it; nothing here is ever run by the app.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionLink {
+    pub id: i64,
+    pub task_id: i64,
+    /// The directory the session ran in, an absolute path.
+    pub cwd: String,
+    /// The session's id, as `claude --resume` takes it.
+    pub session: String,
+    /// Further options for `claude`, put after the id. Empty for none.
+    #[serde(default)]
+    pub flags: String,
 }
 
 /// `id: None` creates a task; otherwise the existing task is updated.
@@ -392,12 +422,14 @@ impl Db {
         let mut checklists = self.checklists(None)?;
         let mut tickets = self.tickets(None)?;
         let mut prs = self.prs(None)?;
+        let mut sessions = self.sessions(None)?;
         let mut categories = self.task_categories(None)?;
         for task in &mut tasks {
             task.category_ids = categories.remove(&task.id).unwrap_or_default();
             task.checklist = checklists.remove(&task.id).unwrap_or_default();
             task.tickets = tickets.remove(&task.id).unwrap_or_default();
             task.prs = prs.remove(&task.id).unwrap_or_default();
+            task.sessions = sessions.remove(&task.id).unwrap_or_default();
         }
         Ok(tasks)
     }
@@ -420,6 +452,7 @@ impl Db {
         task.checklist = self.checklists(Some(id))?.remove(&id).unwrap_or_default();
         task.tickets = self.tickets(Some(id))?.remove(&id).unwrap_or_default();
         task.prs = self.prs(Some(id))?.remove(&id).unwrap_or_default();
+        task.sessions = self.sessions(Some(id))?.remove(&id).unwrap_or_default();
         task.category_ids = self.task_categories(Some(id))?.remove(&id).unwrap_or_default();
         Ok(task)
     }
@@ -452,6 +485,23 @@ impl Db {
         for item in items {
             let item = item?;
             by_task.entry(item.task_id).or_default().push(item);
+        }
+        Ok(by_task)
+    }
+
+    /// Claude sessions grouped by task, for one task or for all of them.
+    fn sessions(&self, task_id: Option<i64>) -> Result<HashMap<i64, Vec<SessionLink>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, task_id, cwd, session, flags FROM session_link \
+             WHERE ?1 IS NULL OR task_id = ?1 ORDER BY id",
+        )?;
+        let links = stmt.query_map([task_id], |r| {
+            Ok(SessionLink { id: r.get(0)?, task_id: r.get(1)?, cwd: r.get(2)?, session: r.get(3)?, flags: r.get(4)? })
+        })?;
+        let mut by_task: HashMap<i64, Vec<SessionLink>> = HashMap::new();
+        for link in links {
+            let link = link?;
+            by_task.entry(link.task_id).or_default().push(link);
         }
         Ok(by_task)
     }
@@ -588,6 +638,12 @@ impl Db {
         if task.prs.iter().any(|l| github_pr(&l.url).as_deref() != Some(l.pr.as_str())) {
             return Err(Error::Invalid(NOT_A_PR.into()));
         }
+        // The copied command is pasted into a terminal, so these are checked again too.
+        for link in &task.sessions {
+            if claude_session(&link.cwd, &link.session, &link.flags)? != (link.cwd.as_str(), link.session.as_str(), link.flags.as_str()) {
+                return Err(Error::Invalid(NOT_A_DIRECTORY.into()));
+            }
+        }
 
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -631,6 +687,12 @@ impl Db {
                 params![link.id, task.id, link.url, link.pr],
             )?;
         }
+        for link in &task.sessions {
+            tx.execute(
+                &format!("INSERT INTO session_link (id, task_id, cwd, session, flags, created_at) VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"),
+                params![link.id, task.id, link.cwd, link.session, link.flags],
+            )?;
+        }
         tx.commit()?;
         self.get_task(task.id)
     }
@@ -639,12 +701,29 @@ impl Db {
 
     /// Each of these returns the task so the caller sees its whole checklist.
     pub fn add_checklist_item(&mut self, task_id: i64, title: &str) -> Result<Task> {
-        let title = required(title, "A checklist item needs some text.")?;
+        let title = required(title, NO_ITEM_TEXT)?;
         self.get_task(task_id)?;
         self.conn.execute(
             &format!("INSERT INTO checklist_item (task_id, title, created_at) VALUES (?1, ?2, {NOW})"),
             params![task_id, title],
         )?;
+        self.get_task(task_id)
+    }
+
+    /// Replaces the task's whole checklist with these items, each with its text and whether it is ticked.
+    /// An item with no text refuses them all.
+    pub fn set_checklist(&mut self, task_id: i64, items: &[(String, bool)]) -> Result<Task> {
+        let items = items.iter().map(|(title, done)| Ok((required(title, NO_ITEM_TEXT)?, *done))).collect::<Result<Vec<_>>>()?;
+        self.get_task(task_id)?;
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM checklist_item WHERE task_id = ?1", [task_id])?;
+        for (title, done) in &items {
+            tx.execute(
+                &format!("INSERT INTO checklist_item (task_id, title, done, created_at) VALUES (?1, ?2, ?3, {NOW})"),
+                params![task_id, title, done],
+            )?;
+        }
+        tx.commit()?;
         self.get_task(task_id)
     }
 
@@ -661,7 +740,7 @@ impl Db {
     }
 
     pub fn set_checklist_item_title(&mut self, id: i64, title: &str) -> Result<Task> {
-        let title = required(title, "A checklist item needs some text.")?;
+        let title = required(title, NO_ITEM_TEXT)?;
         let task_id = self.checklist_item_task(id)?;
         self.conn.execute("UPDATE checklist_item SET title = ?2 WHERE id = ?1", params![id, title])?;
         self.get_task(task_id)
@@ -669,7 +748,7 @@ impl Db {
 
     /// Undoes removing an item. It gets its id back, and with it its place in the list.
     pub fn restore_checklist_item(&mut self, item: ChecklistItem) -> Result<Task> {
-        let title = required(&item.title, "A checklist item needs some text.")?;
+        let title = required(&item.title, NO_ITEM_TEXT)?;
         self.get_task(item.task_id)?;
         self.conn.execute(
             &format!("INSERT INTO checklist_item (id, task_id, title, done, created_at) VALUES (?1, ?2, ?3, ?4, {NOW})"),
@@ -773,6 +852,42 @@ impl Db {
             .query_row("SELECT url FROM pr_link WHERE id = ?1", [id], |r| r.get(0))
             .optional()?
             .ok_or(Error::NotFound)
+    }
+
+    // ---- Claude sessions ----
+
+    /// Attaches a Claude session to the task. Attaching one the task already has changes nothing.
+    pub fn add_session_link(&mut self, task_id: i64, cwd: &str, session: &str, flags: &str) -> Result<Task> {
+        let (cwd, session, flags) = claude_session(cwd, session, flags)?;
+        self.get_task(task_id)?;
+        self.conn.execute(
+            &format!("INSERT OR IGNORE INTO session_link (task_id, cwd, session, flags, created_at) VALUES (?1, ?2, ?3, ?4, {NOW})"),
+            params![task_id, cwd, session, flags],
+        )?;
+        self.get_task(task_id)
+    }
+
+    pub fn delete_session_link(&mut self, id: i64) -> Result<Task> {
+        let task_id: i64 = self
+            .conn
+            .query_row("SELECT task_id FROM session_link WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        self.conn.execute("DELETE FROM session_link WHERE id = ?1", [id])?;
+        self.get_task(task_id)
+    }
+
+    /// Undoes removing a session. Its parts are checked again, as on the way in.
+    pub fn restore_session_link(&mut self, link: SessionLink) -> Result<Task> {
+        if claude_session(&link.cwd, &link.session, &link.flags)? != (link.cwd.as_str(), link.session.as_str(), link.flags.as_str()) {
+            return Err(Error::Invalid(NOT_A_DIRECTORY.into()));
+        }
+        self.get_task(link.task_id)?;
+        self.conn.execute(
+            &format!("INSERT OR IGNORE INTO session_link (id, task_id, cwd, session, flags, created_at) VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"),
+            params![link.id, link.task_id, link.cwd, link.session, link.flags],
+        )?;
+        self.get_task(link.task_id)
     }
 
     // ---- categories ----
@@ -903,6 +1018,7 @@ fn task_from_row(r: &Row) -> rusqlite::Result<Task> {
         checklist: Vec::new(),
         tickets: Vec::new(),
         prs: Vec::new(),
+        sessions: Vec::new(),
     })
 }
 
@@ -944,8 +1060,9 @@ pub(crate) fn linear_ticket(url: &str) -> Option<String> {
     (team_ok && number_ok).then(|| id.to_ascii_uppercase())
 }
 
-const NOT_A_TICKET: &str = "That is not a Linear ticket link (https://linear.app/…/issue/ABC-123).";
-const NOT_A_PR: &str = "That is not a GitHub pull request link (https://github.com/…/…/pull/123).";
+pub(crate) const NO_ITEM_TEXT: &str = "A checklist item needs some text.";
+pub(crate) const NOT_A_TICKET: &str = "That is not a Linear ticket link (https://linear.app/…/issue/ABC-123).";
+pub(crate) const NOT_A_PR: &str = "That is not a GitHub pull request link (https://github.com/…/…/pull/123).";
 
 /// The pull request of a GitHub URL, as owner/repo#number in lower case:
 /// https://github.com/Acme/Daybook/pull/12/files -> acme/daybook#12.
@@ -964,6 +1081,48 @@ pub(crate) fn github_pr(url: &str) -> Option<String> {
     let number = parts.next()?;
     let number_ok = !number.is_empty() && number.len() <= 9 && number.chars().all(|c| c.is_ascii_digit());
     number_ok.then(|| format!("{owner}/{repo}#{number}").to_ascii_lowercase())
+}
+
+/// A pull request as an agent may write it, owner/repo#123, as its link.
+/// Anything else is given back as it came, for github_pr to judge.
+pub(crate) fn pr_url(text: &str) -> String {
+    let text = text.trim();
+    if let Some((repo, number)) = text.split_once('#') {
+        let url = format!("https://github.com/{repo}/pull/{number}");
+        if !text.contains(':') && number.chars().all(|c| c.is_ascii_digit()) && github_pr(&url).is_some() {
+            return url;
+        }
+    }
+    text.to_string()
+}
+
+pub(crate) const NOT_A_DIRECTORY: &str = "The working directory must be a full path, such as /Users/me/project.";
+pub(crate) const NOT_A_SESSION: &str = "A session ID has only letters, digits, hyphens and underscores.";
+pub(crate) const NOT_FLAGS: &str = "Flags have only letters, digits, spaces and these: - _ = . , /";
+
+/// The parts of a Claude session, as they are stored, or why they are refused.
+/// The UI builds a command from them that is pasted into a terminal, so all are kept
+/// narrow: a full path on one line, an id that cannot be read as anything but a word
+/// (it may not start with a hyphen, or `claude --resume` would take it for an option),
+/// and flags with nothing in them that a shell reads as more than plain words.
+pub(crate) fn claude_session<'a>(cwd: &'a str, session: &'a str, flags: &'a str) -> Result<(&'a str, &'a str, &'a str)> {
+    let cwd = cwd.trim_matches([' ', '\t']);
+    let mut chars = cwd.chars();
+    let (first, second) = (chars.next(), chars.next());
+    let absolute = first == Some('/') || (first.is_some_and(|c| c.is_ascii_alphabetic()) && second == Some(':'));
+    if !absolute || cwd.chars().any(char::is_control) {
+        return Err(Error::Invalid(NOT_A_DIRECTORY.into()));
+    }
+    let session = session.trim_matches([' ', '\t']);
+    let word = !session.is_empty() && session.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+    if !word || session.starts_with('-') {
+        return Err(Error::Invalid(NOT_A_SESSION.into()));
+    }
+    let flags = flags.trim_matches(' ');
+    if !flags.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '=' | '.' | ',' | '/')) {
+        return Err(Error::Invalid(NOT_FLAGS.into()));
+    }
+    Ok((cwd, session, flags))
 }
 
 fn required(value: &str, message: &str) -> Result<String> {
@@ -1197,6 +1356,47 @@ mod tests {
         assert!(db.list_done_on("2026-11-21").unwrap().is_empty());
         assert!(matches!(db.list_done_on("yesterday"), Err(Error::Invalid(_))));
         assert!(matches!(db.list_done_on("2026-02-30"), Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn tasks_carry_their_claude_sessions() {
+        let mut db = db();
+        let fix = db.save_task(task("Fix login")).unwrap().id;
+        let other = db.save_task(task("Other")).unwrap().id;
+        db.add_session_link(fix, " /Users/me/my projects/api ", "first-1", "").unwrap();
+        let t = db.add_session_link(fix, "C:\\work\\api", "second_2", " --model opus --add-dir ../web ").unwrap();
+        assert_eq!((t.sessions[0].flags.as_str(), t.sessions[1].flags.as_str()), ("", "--model opus --add-dir ../web"));
+        let shown: Vec<(&str, &str)> = t.sessions.iter().map(|s| (s.cwd.as_str(), s.session.as_str())).collect();
+        assert_eq!(shown, [("/Users/me/my projects/api", "first-1"), ("C:\\work\\api", "second_2")], "trimmed, oldest first");
+        assert_eq!(db.add_session_link(fix, "/elsewhere", "first-1", "").unwrap().sessions.len(), 2, "each session once");
+        assert_eq!(db.add_session_link(other, "/elsewhere", "first-1", "").unwrap().sessions.len(), 1, "another task may have it");
+        assert_eq!(db.list_tasks(None).unwrap().iter().find(|t| t.id == fix).unwrap().sessions, t.sessions);
+
+        for cwd in ["git/api", "~/git/api", "", "/Users/me\nrm -rf x", "1:/x"] {
+            assert!(matches!(db.add_session_link(fix, cwd, "abc-123", ""), Err(Error::Invalid(m)) if m == NOT_A_DIRECTORY), "{cwd:?}");
+        }
+        for session in ["", "abc 123", "abc;rm -rf", "$(whoami)", "--dangerously-skip-permissions", "abc\n", "sesión"] {
+            assert!(matches!(db.add_session_link(fix, "/Users/me", session, ""), Err(Error::Invalid(m)) if m == NOT_A_SESSION), "{session:?}");
+        }
+        for flags in ["--model opus; rm -rf x", "--model $(whoami)", "--name 'my session'", "--model opus && ls", "--a\n--b", "--a\t--b", "`id`", "> out"] {
+            assert!(matches!(db.add_session_link(fix, "/Users/me", "abc-123", flags), Err(Error::Invalid(m)) if m == NOT_FLAGS), "{flags:?}");
+        }
+        assert_eq!(db.get_task(fix).unwrap().sessions.len(), 2, "nothing of a refused session is kept");
+        assert!(matches!(db.add_session_link(99, "/Users/me", "abc", ""), Err(Error::NotFound)));
+
+        let first = t.sessions[0].clone();
+        assert_eq!(db.delete_session_link(first.id).unwrap().sessions.len(), 1);
+        assert_eq!(db.restore_session_link(first.clone()).unwrap().sessions, t.sessions);
+        let forged = SessionLink { id: 50, session: "x; rm -rf ~".into(), ..first.clone() };
+        assert!(matches!(db.restore_session_link(forged), Err(Error::Invalid(_))));
+        let forged = SessionLink { id: 51, session: "other".into(), flags: "; rm -rf ~".into(), ..first };
+        assert!(matches!(db.restore_session_link(forged), Err(Error::Invalid(_))));
+        assert!(matches!(db.delete_session_link(99), Err(Error::NotFound)));
+
+        // A deleted task takes its sessions with it, and Undo brings them back.
+        let whole = db.get_task(fix).unwrap();
+        db.delete_task(fix).unwrap();
+        assert_eq!(db.restore_task(whole.clone()).unwrap().sessions, whole.sessions);
     }
 
     #[test]

@@ -75,6 +75,42 @@ export function githubPr(url: string): string | null {
   return match ? `${match[1]}/${match[2]}#${match[3]}`.toLowerCase() : null;
 }
 
+export const NOT_A_DIRECTORY = "The working directory must be a full path, such as /Users/me/project.";
+export const NOT_A_SESSION = "A session ID has only letters, digits, hyphens and underscores.";
+export const NOT_FLAGS = "Flags have only letters, digits, spaces and these: - _ = . , /";
+
+/** A Claude session before it is saved: where it ran, its id, and any further options for `claude`. */
+export interface SessionParts {
+  cwd: string;
+  session: string;
+  flags: string;
+}
+
+/**
+ * The parts of a Claude session as they are stored, or the message that says which
+ * one is refused. A full path on one line; an id that is one plain word and does not
+ * start with a hyphen; flags made of plain words. The same rule as claude_session in
+ * db.rs, which has the final say.
+ */
+export function claudeSession(cwd: string, session: string, flags = ""): SessionParts | string {
+  cwd = cwd.replace(/^[ \t]+|[ \t]+$/g, "");
+  session = session.replace(/^[ \t]+|[ \t]+$/g, "");
+  // eslint-disable-next-line no-control-regex
+  if (!/^(\/|[A-Za-z]:)/.test(cwd) || /[\u0000-\u001f\u007f-\u009f]/.test(cwd)) return NOT_A_DIRECTORY;
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(session)) return NOT_A_SESSION;
+  flags = flags.replace(/^ +| +$/g, "");
+  if (!/^[A-Za-z0-9 _=.,/-]*$/.test(flags)) return NOT_FLAGS;
+  return { cwd, session, flags };
+}
+
+/**
+ * The line that resumes a session when pasted into a terminal. The directory goes in
+ * single quotes, inside which a shell reads nothing but the quote itself; the flags
+ * follow as they are, being plain words.
+ */
+export const resumeCommand = (cwd: string, session: string, flags = "") =>
+  `cd '${cwd.replace(/'/g, "'\\''")}' && claude --resume ${session}${flags && ` ${flags}`}`;
+
 /** A pull request as it is shown: without its owner, which is nearly always the same one. acme/daybook#12 -> daybook#12. */
 export const prName = (pr: string) => pr.slice(pr.indexOf("/") + 1);
 
