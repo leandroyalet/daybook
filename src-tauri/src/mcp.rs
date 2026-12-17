@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::db::{self, Db, Error, Task, TaskInput};
+use crate::db::{self, Db, Error, GoalInput, Task, TaskInput};
 
 type Result<T> = db::Result<T>;
 
@@ -65,7 +65,7 @@ pub fn handle(db: &mut Db, message: &Value) -> Reply {
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "daybook", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Daybook is the user's task board. Lists are inbox, next (Next actions), waiting (Waiting for) and someday; a completed task is done. Tasks can be read, added and updated, never deleted. search_tasks finds a task by any text. Daybook never contacts Linear: when you know that a Linear ticket is Done, find its tasks with list_tasks and its ticket parameter, and mark each open one done with complete_task.",
+                "instructions": "Daybook is the user's task board. Lists are inbox, next (Next actions), waiting (Waiting for) and someday; a completed task is done. Tasks and goals can be read, added and updated, never deleted. search_tasks finds a task by any text. Daybook never contacts Linear: when you know that a Linear ticket is Done, find its tasks with list_tasks and its ticket parameter, and mark each open one done with complete_task.",
             }))
         }
         "ping" => Ok(json!({})),
@@ -124,6 +124,19 @@ pub fn tools() -> Vec<Value> {
     let checklist = json!({ "type": "array", "items": { "type": "string" }, "description": "Checklist items to add, in this order." });
     let ticket_links = json!({ "type": "array", "items": { "type": "string" }, "description": "Linear ticket URLs to attach." });
     let pr_links = json!({ "type": "array", "items": { "type": "string" }, "description": "GitHub pull requests to attach, each as its URL or as owner/repo#123." });
+    let goal_fields = |with_id: bool| {
+        let mut fields = json!({
+            "title": { "type": "string" },
+            "description": { "type": "string", "description": "Markdown." },
+            "target_date": { "type": ["string", "null"], "description": "A local day, YYYY-MM-DD. Null for no target date." },
+            "status": { "type": "string", "enum": ["active", "completed", "archived"] },
+            "progress": { "type": ["integer", "null"], "minimum": 0, "maximum": 100, "description": "Percent done, set by hand. Null to derive it from the goal's tasks." },
+        });
+        if with_id {
+            fields["id"] = json!({ "type": "integer", "description": "The goal's id, as list_goals gives it." });
+        }
+        fields
+    };
     vec![
         tool(
             "list_tasks",
@@ -206,6 +219,8 @@ pub fn tools() -> Vec<Value> {
             }),
             &["id", "items"],
         ),
+        tool("add_goal", "Adds a goal. Only the title is required; it is active unless told otherwise, and its progress comes from its tasks unless one is given.", goal_fields(false), &["title"]),
+        tool("update_goal", "Changes a goal's fields. What is left out stays as it is.", goal_fields(true), &["id"]),
         tool("add_ticket_link", "Attaches a Linear ticket to a task, by its URL.", json!({ "id": id, "url": { "type": "string" } }), &["id", "url"]),
         tool("add_pr_link", "Attaches a GitHub pull request to a task, by its URL or as owner/repo#123.", json!({ "id": id, "url": { "type": "string" } }), &["id", "url"]),
         tool(
@@ -605,6 +620,30 @@ fn call(db: &mut Db, name: &str, args: &Args) -> Result<(String, bool)> {
             Ok((shown(&db.set_checklist_item_done(required_number(args, "item_id")?, done)?, db)?, true))
         }
         "set_checklist" => Ok((shown(&db.set_checklist(required_number(args, "id")?, &checklist_items(args)?)?, db)?, true)),
+        "add_goal" => {
+            let input = GoalInput {
+                id: None,
+                title: required_text(args, "title")?.to_string(),
+                description: text(args, "description")?.unwrap_or("").to_string(),
+                target_date: text(args, "target_date")?.map(str::to_string),
+                status: text(args, "status")?.unwrap_or("active").to_string(),
+                progress: number(args, "progress")?,
+            };
+            Ok((json!(db.save_goal(input)?).to_string(), true))
+        }
+        "update_goal" => {
+            let was = db.get_goal(existing_goal(db, required_number(args, "id")?)?)?;
+            let input = GoalInput {
+                id: Some(was.id),
+                title: text(args, "title")?.map(str::to_string).unwrap_or(was.title),
+                description: text(args, "description")?.map(str::to_string).unwrap_or(was.description),
+                // Null takes the date or the hand-set progress off; leaving the key out keeps it.
+                target_date: if args.contains_key("target_date") { text(args, "target_date")?.map(str::to_string) } else { was.target_date },
+                status: text(args, "status")?.map(str::to_string).unwrap_or(was.status),
+                progress: if args.contains_key("progress") { number(args, "progress")? } else { was.progress },
+            };
+            Ok((json!(db.save_goal(input)?).to_string(), true))
+        }
         "add_ticket_link" => Ok((shown(&db.add_ticket_link(required_number(args, "id")?, required_text(args, "url")?)?, db)?, true)),
         "add_pr_link" => Ok((shown(&db.add_pr_link(required_number(args, "id")?, &db::pr_url(required_text(args, "url")?))?, db)?, true)),
         "add_session_link" => {
@@ -818,7 +857,7 @@ mod tests {
             [
                 "list_tasks", "search_tasks", "get_task", "day_summary", "list_goals", "list_categories", "add_task", "update_task",
                 "move_task", "complete_task", "reopen_task", "add_checklist_item", "set_checklist_item_done", "set_checklist",
-                "add_ticket_link", "add_pr_link", "add_session_link"
+                "add_goal", "update_goal", "add_ticket_link", "add_pr_link", "add_session_link"
             ],
             "these and no other: no task, goal or category is deleted"
         );
@@ -996,6 +1035,34 @@ mod tests {
         assert_eq!(list(&mut db, json!({ "ticket": "eng-123" })), ["Fix login", "Fix the token refresh"]);
         assert_eq!(list(&mut db, json!({ "ticket": "https://linear.app/acme/issue/ENG-123/fix-login", "list": "done" })), ["Fix the token refresh"]);
         assert_eq!(list(&mut db, json!({ "ticket": "ENG-12" })), Vec::<String>::new(), "the whole id, not a part of it");
+    }
+
+    #[test]
+    fn adds_and_updates_goals() {
+        let mut db = db();
+        let made = ok(&mut db, "add_goal", json!({ "title": "Ship 0.3" }));
+        assert_eq!((made["status"].as_str(), made["progress"].is_null(), made["target_date"].is_null()), (Some("active"), true, true));
+        let id = made["id"].as_i64().unwrap();
+        let full = ok(&mut db, "add_goal", json!({ "title": "Write the docs", "description": "For agents", "target_date": "2027-01-31", "status": "archived", "progress": 40 }));
+        assert_eq!((full["description"].as_str(), full["target_date"].as_str(), full["status"].as_str(), full["progress"].as_i64()), (Some("For agents"), Some("2027-01-31"), Some("archived"), Some(40)));
+
+        let changed = ok(&mut db, "update_goal", json!({ "id": id, "title": "Ship 0.3.0", "target_date": "2027-02-01", "progress": 10 }));
+        assert_eq!((changed["title"].as_str(), changed["target_date"].as_str(), changed["progress"].as_i64(), changed["status"].as_str()), (Some("Ship 0.3.0"), Some("2027-02-01"), Some(10), Some("active")));
+        let kept = ok(&mut db, "update_goal", json!({ "id": id, "status": "completed" }));
+        assert_eq!((kept["title"].as_str(), kept["target_date"].as_str(), kept["progress"].as_i64()), (Some("Ship 0.3.0"), Some("2027-02-01"), Some(10)), "what is left out stays");
+        let cleared = ok(&mut db, "update_goal", json!({ "id": id, "target_date": null, "progress": null }));
+        assert!(cleared["target_date"].is_null() && cleared["progress"].is_null());
+        assert_eq!(ok(&mut db, "list_goals", json!({})).as_array().unwrap().iter().find(|g| g["id"] == id).unwrap(), &cleared, "as list_goals gives it");
+
+        let goals = db.list_goals().unwrap().len();
+        assert_eq!(refused(&mut db, "add_goal", json!({ "title": "  " })), "A goal needs a title.");
+        assert_eq!(refused(&mut db, "add_goal", json!({ "title": "Half", "progress": 101 })), "Progress must be between 0 and 100.");
+        refused(&mut db, "add_goal", json!({ "title": "Odd", "status": "paused" }));
+        refused(&mut db, "add_goal", json!({ "title": "Odd", "target_date": "2027-02-30" }));
+        assert_eq!(db.list_goals().unwrap().len(), goals, "nothing was saved");
+        assert_eq!(refused(&mut db, "update_goal", json!({ "id": id, "title": "Renamed", "progress": -1 })), "Progress must be between 0 and 100.");
+        assert_eq!(db.get_goal(id).unwrap().title, "Ship 0.3.0");
+        assert_eq!(refused(&mut db, "update_goal", json!({ "id": 9999, "title": "Nobody" })), "There is no goal with the id 9999.");
     }
 
     #[test]

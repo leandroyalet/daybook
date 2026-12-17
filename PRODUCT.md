@@ -59,7 +59,7 @@ Firm constraints, confirmed by the user:
   content security policy allows only the app's own files and Tauri IPC. One
   local exception, off until the user turns it on: an MCP server on the
   loopback address, through which an agent on this computer reads tasks and
-  adds or updates them. It never deletes and never calls out.
+  goals and adds or updates them. It never deletes and never calls out.
 - **Keyboard-first.** Every action stays reachable from the keyboard, and
   shortcuts are a primary way of working.
 - **Cards show the title only**, plus a colour strip per category. Everything

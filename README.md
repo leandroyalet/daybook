@@ -152,8 +152,10 @@ claude mcp add --transport http daybook http://127.0.0.1:4747/mcp
   `day_summary`, `list_goals`, `list_categories`) and add or update
   (`add_task`, `update_task`, `move_task`, `complete_task`, `reopen_task`,
   `add_checklist_item`, `set_checklist_item_done`, `set_checklist`,
-  `add_ticket_link`, `add_pr_link`, `add_session_link`). No task, goal or
-  category is deleted, and goals and categories are read only.
+  `add_goal`, `update_goal`, `add_ticket_link`, `add_pr_link`,
+  `add_session_link`). No task, goal or category is deleted, and categories
+  are read only. `add_goal` and `update_goal` take every field of a goal:
+  title, description, target date, status and progress.
   `set_checklist` replaces a task's checklist, so it is the one tool that
   removes something.
 - `add_task` and `update_task` take a checklist, Linear ticket links and
