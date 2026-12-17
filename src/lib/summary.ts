@@ -41,12 +41,23 @@ export function taskRefs(task: Task, full = false): string[] {
   return [...task.tickets.map((t) => t.ticket), ...task.prs.map((p) => (full ? p.pr : prName(p.pr)))];
 }
 
-/** The summary as Markdown, to paste in a standup or a comment. Pull requests keep their owner, so they link where pasted. */
+/**
+ * A task as one line of the copied summary. Its tickets are links by their id, its pull
+ * requests links by their number (#42), in parentheses. With at most one of each they
+ * lead: "[DBK-1](…) ([#42](…)): Fix login". With several of either they follow the
+ * title: "Fix login | [DBK-1](…), [DBK-2](…) ([#42](…), [#43](…))".
+ */
+export function summaryLine(task: Task): string {
+  const tickets = task.tickets.map((t) => `[${t.ticket}](${t.url})`).join(", ");
+  const prs = task.prs.map((p) => `[#${p.pr.slice(p.pr.indexOf("#") + 1)}](${p.url})`).join(", ");
+  const refs = [tickets, prs && `(${prs})`].filter(Boolean).join(" ");
+  if (!refs) return task.title;
+  return task.tickets.length > 1 || task.prs.length > 1 ? `${task.title} | ${refs}` : `${refs}: ${task.title}`;
+}
+
+/** The summary as Markdown, to paste in a standup or a comment. */
 export function summaryMarkdown(heading: string, sections: Section[]): string {
-  const line = (task: Task) => {
-    const refs = taskRefs(task, true);
-    return `- ${task.title}${refs.length > 0 ? ` (${refs.join(", ")})` : ""}`;
-  };
+  const line = (task: Task) => `- ${summaryLine(task)}`;
   const blocks = sections.map((s) => `### ${s.title}\n${s.tasks.length > 0 ? s.tasks.map(line).join("\n") : "None"}`);
   return [`## ${heading}`, ...blocks].join("\n\n");
 }

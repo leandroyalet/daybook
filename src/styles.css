@@ -1500,6 +1500,9 @@ form label.inline input[type="range"] {
 
 /* The day summary: three short lists under quiet headings. It keeps some height, so going
    from a full day to an empty one does not make the dialog jump. */
+dialog:has(> .summary) {
+  width: min(720px, calc(100vw - 32px));
+}
 .summary {
   min-height: 240px;
 }

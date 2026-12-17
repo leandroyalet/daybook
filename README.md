@@ -96,8 +96,9 @@ columns, and a task changes status by being **dragged to another column**:
   go a day back and forward, never past today, and a day older than the Done
   column's seven is read from the database all the same. It covers what the
   board covers (a goal's tasks, the category shown) and ignores the search.
-  `C` copies it as Markdown for a standup or a comment; there a pull request
-  keeps its owner (`acme/api#42`), so it links where it is pasted.
+  `C` copies it as Markdown for a standup or a comment; there each ticket and
+  pull request is a link: `[DBK-1](…) ([#42](…)): Fix login`, or, with several
+  tickets or pull requests, `Fix login | [DBK-1](…), [DBK-2](…) ([#42](…), [#43](…))`.
 - Closing a task or goal with **unsaved edits** (Esc, Cancel or a click
   outside) asks before discarding them.
 - **Deleting a task** happens at once, and **Undo** (`Cmd/Ctrl+Z`, or the

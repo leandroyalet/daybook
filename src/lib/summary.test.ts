@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Task } from "../api.ts";
-import { dayHeading, summaryMarkdown, summarySections, taskRefs } from "./summary.ts";
+import { dayHeading, summaryLine, summaryMarkdown, summarySections, taskRefs } from "./summary.ts";
 
 let nextId = 1;
 function task(title: string, patch: Partial<Task> = {}): Task {
@@ -25,7 +25,7 @@ function task(title: string, patch: Partial<Task> = {}): Task {
   };
 }
 const ticket = (id: string) => ({ id: nextId++, task_id: 0, url: `https://linear.app/acme/issue/${id}`, ticket: id });
-const pr = (name: string) => ({ id: nextId++, task_id: 0, url: "https://github.com/x", pr: name });
+const pr = (name: string) => ({ id: nextId++, task_id: 0, url: `https://github.com/${name.replace("#", "/pull/")}`, pr: name });
 const titles = (tasks: Task[]) => tasks.map((t) => t.title);
 const ALL = { goalId: null, categoryId: null };
 
@@ -87,14 +87,14 @@ test("summary: Markdown, as in the ticket", () => {
       "## Thu 3 Dec",
       "",
       "### Done",
-      "- Fix scrollbar width (DBK-1)",
-      "- Review auth PR (acme/api#42)",
+      "- [DBK-1](https://linear.app/acme/issue/DBK-1): Fix scrollbar width",
+      "- ([#42](https://github.com/acme/api/pull/42)): Review auth PR",
       "",
       "### Next actions",
-      "- Remove title bar (DBK-2)",
+      "- [DBK-2](https://linear.app/acme/issue/DBK-2): Remove title bar",
       "",
       "### Waiting for",
-      "- Design sign-off (DBK-7)",
+      "- [DBK-7](https://linear.app/acme/issue/DBK-7): Design sign-off",
     ].join("\n"),
   );
 });
@@ -103,6 +103,22 @@ test("summary: an empty section reads None, and several references share the par
   const tasks = [task("Ship it", { status: "next", tickets: [ticket("DBK-3"), ticket("DBK-4")], prs: [pr("acme/api#9")] }), task("Plain", { status: "next" })];
   assert.equal(
     summaryMarkdown("Wed 2 Dec", summarySections(tasks, [], ALL)),
-    "## Wed 2 Dec\n\n### Done\nNone\n\n### Next actions\n- Ship it (DBK-3, DBK-4, acme/api#9)\n- Plain\n\n### Waiting for\nNone",
+    "## Wed 2 Dec\n\n### Done\nNone\n\n### Next actions\n- Ship it | [DBK-3](https://linear.app/acme/issue/DBK-3), [DBK-4](https://linear.app/acme/issue/DBK-4) ([#9](https://github.com/acme/api/pull/9))\n- Plain\n\n### Waiting for\nNone",
   );
+});
+
+test("summary: one ticket and one pull request lead the line, several follow the title", () => {
+  const l = "https://linear.app/acme/issue";
+  const g = "https://github.com/acme/api/pull";
+  assert.equal(summaryLine(task("Fix login", { tickets: [ticket("DBK-1")], prs: [pr("acme/api#42")] })), `[DBK-1](${l}/DBK-1) ([#42](${g}/42)): Fix login`);
+  assert.equal(summaryLine(task("Fix login", { tickets: [ticket("DBK-1")] })), `[DBK-1](${l}/DBK-1): Fix login`);
+  assert.equal(summaryLine(task("Fix login", { prs: [pr("acme/api#42")] })), `([#42](${g}/42)): Fix login`);
+  assert.equal(summaryLine(task("Fix login")), "Fix login");
+  assert.equal(
+    summaryLine(task("Fix login", { tickets: [ticket("DBK-1"), ticket("DBK-2")], prs: [pr("acme/api#42"), pr("acme/api#43")] })),
+    `Fix login | [DBK-1](${l}/DBK-1), [DBK-2](${l}/DBK-2) ([#42](${g}/42), [#43](${g}/43))`,
+  );
+  assert.equal(summaryLine(task("Fix login", { tickets: [ticket("DBK-1")], prs: [pr("acme/api#42"), pr("acme/api#43")] })), `Fix login | [DBK-1](${l}/DBK-1) ([#42](${g}/42), [#43](${g}/43))`);
+  assert.equal(summaryLine(task("Fix login", { tickets: [ticket("DBK-1"), ticket("DBK-2")] })), `Fix login | [DBK-1](${l}/DBK-1), [DBK-2](${l}/DBK-2)`);
+  assert.equal(summaryLine(task("Fix login", { prs: [pr("acme/api#42"), pr("acme/api#43")] })), `Fix login | ([#42](${g}/42), [#43](${g}/43))`);
 });

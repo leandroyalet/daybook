@@ -149,7 +149,7 @@ pub fn tools() -> Vec<Value> {
         tool("get_task", "One task in full: its description, checklist, Linear tickets, pull requests and Claude sessions.", json!({ "id": id }), &["id"]),
         tool(
             "day_summary",
-            "What was done on a day, then Next actions and Waiting for as they are now, as Markdown.",
+            "What was done on a day, then Next actions and Waiting for as they are now, as Markdown. Linear tickets and pull requests are links.",
             json!({ "day": { "type": "string", "description": "A local day, YYYY-MM-DD. Today when left out." } }),
             &[],
         ),
@@ -439,7 +439,9 @@ fn shown(task: &Task, db: &Db) -> Result<String> {
     Ok(task_json(task, &names_of(db)?, true).to_string())
 }
 
-/// The day summary as the window copies it: pull requests keep their owner, an empty section reads None.
+/// The day summary as the window copies it (src/lib/summary.ts has the same rule): tickets are links by
+/// their id and pull requests links by their number; with at most one of each they lead the line, with
+/// several of either they follow the title. An empty section reads None.
 fn day_summary(db: &Db, day: &str) -> Result<String> {
     let heading = db.day_heading(day)?;
     let done = db.list_done_on(day)?;
@@ -448,11 +450,18 @@ fn day_summary(db: &Db, day: &str) -> Result<String> {
     // The board's order: earliest due first (undated last), then priority, then oldest.
     open.sort_by(|a, b| (a.due_date.is_none(), &a.due_date, rank(a), a.id).cmp(&(b.due_date.is_none(), &b.due_date, rank(b), b.id)));
     let line = |t: &Task| {
-        let refs: Vec<&str> = t.tickets.iter().map(|l| l.ticket.as_str()).chain(t.prs.iter().map(|l| l.pr.as_str())).collect();
-        if refs.is_empty() {
-            format!("- {}", t.title)
+        let tickets = t.tickets.iter().map(|l| format!("[{}]({})", l.ticket, l.url)).collect::<Vec<_>>().join(", ");
+        let prs = t.prs.iter().map(|l| format!("[#{}]({})", l.pr.rsplit('#').next().unwrap_or(&l.pr), l.url)).collect::<Vec<_>>().join(", ");
+        let refs = match (tickets.is_empty(), prs.is_empty()) {
+            (true, true) => return format!("- {}", t.title),
+            (false, true) => tickets,
+            (true, false) => format!("({prs})"),
+            (false, false) => format!("{tickets} ({prs})"),
+        };
+        if t.tickets.len() > 1 || t.prs.len() > 1 {
+            format!("- {} | {refs}", t.title)
         } else {
-            format!("- {} ({})", t.title, refs.join(", "))
+            format!("- {refs}: {}", t.title)
         }
     };
     let section = |title: &str, tasks: Vec<&Task>| {
@@ -1033,7 +1042,7 @@ mod tests {
         let heading = db.day_heading(&today).unwrap();
         assert_eq!(
             summary,
-            format!("## {heading}\n\n### Done\n- Review auth PR (acme/api#42)\n\n### Next actions\n- Remove title bar (DBK-2)\n- Later\n\n### Waiting for\n- Design sign-off")
+            format!("## {heading}\n\n### Done\n- ([#42](https://github.com/acme/api/pull/42)): Review auth PR\n\n### Next actions\n- [DBK-2](https://linear.app/acme/issue/DBK-2/x): Remove title bar\n- Later\n\n### Waiting for\n- Design sign-off")
         );
         let (empty, _) = tool_call(&mut db, "day_summary", json!({ "day": "2020-12-03" }));
         assert!(empty.starts_with("## Thu 3 Dec 2020\n\n### Done\nNone\n\n### Next actions\n"), "{empty}");
