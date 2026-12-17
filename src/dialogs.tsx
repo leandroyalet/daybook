@@ -422,6 +422,8 @@ export function TaskDialog(props: {
   tickets?: TicketsProps;
   prs?: PrsProps;
   sessions?: SessionsProps;
+  /** When a saved task was created and last changed: each as it reads ("today, 9:41 AM") and in full, for the tooltip. */
+  dates?: { created: [string, string]; updated: [string, string] };
   /** A saved task's place on the board: `since` is the day it was completed, null while it is pending. */
   done?: { since: string | null; list: string; onToggle: () => void };
   /** The item, ticket, pull request or session last removed from this task, which can be put back. */
@@ -560,6 +562,12 @@ export function TaskDialog(props: {
                 }
               />
             </div>
+          )}
+          {props.dates && (
+            <p className="hint task-dates">
+              Created <span title={props.dates.created[1]}>{props.dates.created[0]}</span> · Updated{" "}
+              <span title={props.dates.updated[1]}>{props.dates.updated[0]}</span>
+            </p>
           )}
           </div>
           {/* Set apart from the fields beside them: on a saved task these are written at once, not by Save. */}

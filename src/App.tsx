@@ -78,6 +78,13 @@ const NAV: [View, string, IconName][] = [
   [{ name: "progress", goalId: null }, "Progress", "chartLine"],
 ];
 
+/** A moment as the task's details show it: its day as it reads in a sentence with the time ("today, 9:41 AM"), and the full local date and time. */
+const readStamp = (stamp: string, today: string): [string, string] => {
+  const at = new Date(stamp);
+  const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return [`${inSentence(formatDate(toISODate(at), today))}, ${time}`, at.toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" })];
+};
+
 const rows = () => [...document.querySelectorAll<HTMLElement>("[data-row]")];
 
 export default function App() {
@@ -912,6 +919,12 @@ export default function App() {
                     onDelete: (link) => setDialog({ ...dialog, sessions: pendingSessions.filter((s) => s.session !== link.session) }),
                   }
                 : undefined
+          }
+          dates={
+            openTask && {
+              created: readStamp(openTask.created_at, today),
+              updated: readStamp(openTask.updated_at, today),
+            }
           }
           done={
             openTask && {

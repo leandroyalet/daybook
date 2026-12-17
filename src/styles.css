@@ -1333,6 +1333,10 @@ dialog .hint {
   margin: 12px 0 0;
   line-height: 1.9;
 }
+/* When the task was created and last changed: the last, quietest line of what Save writes. */
+dialog .task-dates {
+  font-variant-numeric: tabular-nums;
+}
 /* What went wrong with the last change, at the top of the dialog it happened in. */
 .dialog-error {
   flex: none;

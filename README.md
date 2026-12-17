@@ -90,6 +90,11 @@ columns, and a task changes status by being **dragged to another column**:
 - A **date** is picked from a month that opens under its field: the arrow
   keys move by day and week, `Page Up` / `Page Down` by month, `Enter` picks
   and `Esc` puts the month away. `Backspace` on the field clears the date.
+- A saved task's details say when it was created and last updated ("Created
+  Dec 3, 9:41 AM · Updated today, 2:05 PM"), read only; the pointer shows the
+  full date.
+  A change to its checklist, tickets, pull requests or sessions counts as an
+  update.
 - The **day summary** (`D`) says what was done on a day: the tasks completed
   on it, most recent first, then Next actions and Waiting for as they are
   now. Each task comes with its Linear ticket ids and pull requests. `←` `→`

@@ -697,6 +697,13 @@ impl Db {
         self.get_task(task.id)
     }
 
+    /// The task after a change to what it carries (its checklist, tickets, pull requests or sessions),
+    /// which counts as an update of the task itself.
+    fn touched(&mut self, task_id: i64) -> Result<Task> {
+        self.conn.execute(&format!("UPDATE task SET updated_at = {NOW} WHERE id = ?1"), [task_id])?;
+        self.get_task(task_id)
+    }
+
     // ---- checklists ----
 
     /// Each of these returns the task so the caller sees its whole checklist.
@@ -707,7 +714,7 @@ impl Db {
             &format!("INSERT INTO checklist_item (task_id, title, created_at) VALUES (?1, ?2, {NOW})"),
             params![task_id, title],
         )?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     /// Replaces the task's whole checklist with these items, each with its text and whether it is ticked.
@@ -724,26 +731,26 @@ impl Db {
             )?;
         }
         tx.commit()?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     pub fn set_checklist_item_done(&mut self, id: i64, done: bool) -> Result<Task> {
         let task_id = self.checklist_item_task(id)?;
         self.conn.execute("UPDATE checklist_item SET done = ?2 WHERE id = ?1", params![id, done])?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     pub fn delete_checklist_item(&mut self, id: i64) -> Result<Task> {
         let task_id = self.checklist_item_task(id)?;
         self.conn.execute("DELETE FROM checklist_item WHERE id = ?1", [id])?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     pub fn set_checklist_item_title(&mut self, id: i64, title: &str) -> Result<Task> {
         let title = required(title, NO_ITEM_TEXT)?;
         let task_id = self.checklist_item_task(id)?;
         self.conn.execute("UPDATE checklist_item SET title = ?2 WHERE id = ?1", params![id, title])?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     /// Undoes removing an item. It gets its id back, and with it its place in the list.
@@ -754,7 +761,7 @@ impl Db {
             &format!("INSERT INTO checklist_item (id, task_id, title, done, created_at) VALUES (?1, ?2, ?3, ?4, {NOW})"),
             params![item.id, item.task_id, title, item.done],
         )?;
-        self.get_task(item.task_id)
+        self.touched(item.task_id)
     }
 
     fn checklist_item_task(&self, id: i64) -> Result<i64> {
@@ -775,7 +782,7 @@ impl Db {
             &format!("INSERT OR IGNORE INTO ticket_link (task_id, url, ticket, created_at) VALUES (?1, ?2, ?3, {NOW})"),
             params![task_id, url, ticket],
         )?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     pub fn delete_ticket_link(&mut self, id: i64) -> Result<Task> {
@@ -785,7 +792,7 @@ impl Db {
             .optional()?
             .ok_or(Error::NotFound)?;
         self.conn.execute("DELETE FROM ticket_link WHERE id = ?1", [id])?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     /// Undoes removing a ticket. The address is checked again, as on the way in.
@@ -798,7 +805,7 @@ impl Db {
             &format!("INSERT INTO ticket_link (id, task_id, url, ticket, created_at) VALUES (?1, ?2, ?3, ?4, {NOW})"),
             params![link.id, link.task_id, link.url, link.ticket],
         )?;
-        self.get_task(link.task_id)
+        self.touched(link.task_id)
     }
 
     /// The address to open for a link. Only URLs that passed `linear_ticket` are ever stored.
@@ -820,7 +827,7 @@ impl Db {
             &format!("INSERT OR IGNORE INTO pr_link (task_id, url, pr, created_at) VALUES (?1, ?2, ?3, {NOW})"),
             params![task_id, url, pr],
         )?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     pub fn delete_pr_link(&mut self, id: i64) -> Result<Task> {
@@ -830,7 +837,7 @@ impl Db {
             .optional()?
             .ok_or(Error::NotFound)?;
         self.conn.execute("DELETE FROM pr_link WHERE id = ?1", [id])?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     /// Undoes removing a pull request. The address is checked again, as on the way in.
@@ -843,7 +850,7 @@ impl Db {
             &format!("INSERT INTO pr_link (id, task_id, url, pr, created_at) VALUES (?1, ?2, ?3, ?4, {NOW})"),
             params![link.id, link.task_id, link.url, link.pr],
         )?;
-        self.get_task(link.task_id)
+        self.touched(link.task_id)
     }
 
     /// The address to open for a link. Only URLs that passed `github_pr` are ever stored.
@@ -864,7 +871,7 @@ impl Db {
             &format!("INSERT OR IGNORE INTO session_link (task_id, cwd, session, flags, created_at) VALUES (?1, ?2, ?3, ?4, {NOW})"),
             params![task_id, cwd, session, flags],
         )?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     pub fn delete_session_link(&mut self, id: i64) -> Result<Task> {
@@ -874,7 +881,7 @@ impl Db {
             .optional()?
             .ok_or(Error::NotFound)?;
         self.conn.execute("DELETE FROM session_link WHERE id = ?1", [id])?;
-        self.get_task(task_id)
+        self.touched(task_id)
     }
 
     /// Undoes removing a session. Its parts are checked again, as on the way in.
@@ -887,7 +894,7 @@ impl Db {
             &format!("INSERT OR IGNORE INTO session_link (id, task_id, cwd, session, flags, created_at) VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"),
             params![link.id, link.task_id, link.cwd, link.session, link.flags],
         )?;
-        self.get_task(link.task_id)
+        self.touched(link.task_id)
     }
 
     // ---- categories ----
@@ -1606,6 +1613,11 @@ mod tests {
         let mut db = db();
         let trip = db.save_task(task("Plan trip")).unwrap().id;
         let other = db.save_task(task("Other")).unwrap().id;
+        // A change to what a task carries is an update of the task; the other task is left alone.
+        db.conn.execute("UPDATE task SET updated_at = '2020-01-01T00:00:00.000Z'", []).unwrap();
+        assert!(db.add_ticket_link(trip, "https://linear.app/acme/issue/DBK-1/x").unwrap().updated_at > "2026".to_string());
+        assert_eq!(db.get_task(other).unwrap().updated_at, "2020-01-01T00:00:00.000Z");
+        db.conn.execute("UPDATE task SET updated_at = '2020-01-01T00:00:00.000Z'", []).unwrap();
 
         db.add_checklist_item(trip, "  Book flights ").unwrap();
         db.add_checklist_item(other, "Elsewhere").unwrap();
