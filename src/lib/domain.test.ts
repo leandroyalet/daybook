@@ -4,7 +4,7 @@ import type { Category, Goal, Task } from "../api.ts";
 import { addDays, formatDate, isValidISODate } from "./dates.ts";
 import { boardColumns, COLORS, compareTasks, findCategory, claudeSession, githubPr, goalProgress, linearTicket, nextColor, NOT_A_DIRECTORY, NOT_A_SESSION, NOT_FLAGS, prName, resumeCommand } from "./domain.ts";
 import { parseQuickAdd } from "./quickAdd.ts";
-import { matchedPrs, matchedTickets, matchesSearch, searchTerms } from "./search.ts";
+import { matchedId, matchedPrs, matchedTickets, matchesSearch, searchTerms } from "./search.ts";
 
 const TODAY = "2026-03-11"; // a Wednesday
 
@@ -300,4 +300,15 @@ test("the resume command quotes the directory", () => {
   assert.equal(resumeCommand("/Users/me/my projects/api", "abc-123"), "cd '/Users/me/my projects/api' && claude --resume abc-123");
   assert.equal(resumeCommand("/Users/me/git/api", "abc-123", "--model opus"), "cd '/Users/me/git/api' && claude --resume abc-123 --model opus");
   assert.equal(resumeCommand("/Users/me/it's here", "abc"), "cd '/Users/me/it'\\''s here' && claude --resume abc");
+});
+
+test("search: #42 finds the task with that id, a bare 42 does not", () => {
+  const tasks = [task({ id: 42, title: "Fix login" }), task({ id: 7, title: "Buy milk" }), task({ id: 420, title: "Plan trip" })];
+  assert.deepEqual(search(tasks, "#42"), ["Fix login"]);
+  assert.deepEqual(search(tasks, "42"), []);
+  assert.deepEqual(search(tasks, "#42 login"), ["Fix login"]);
+  assert.deepEqual(search(tasks, "#42 milk"), []);
+  assert.deepEqual(matchedId(tasks[0], searchTerms("#42")), ["#42"]);
+  assert.deepEqual(matchedId(tasks[2], searchTerms("#42")), []);
+  assert.deepEqual(matchedId(tasks[0], searchTerms("login")), []);
 });

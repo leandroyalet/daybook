@@ -65,7 +65,7 @@ Firm constraints, confirmed by the user:
 - **Cards show the title only**, plus a colour strip per category. Everything
   else lives in the task's details dialog. One confirmed exception: while a
   search is active, a card also shows the Linear ticket ids the search
-  matched. Dates stay off cards; a column's heading says how many of its
+  matched, and the task's ID when the search named it (#42). Dates stay off cards; a column's heading says how many of its
   tasks are overdue.
 - **Stay small.** No new dependencies or state libraries without a strong
   reason. SQLite is the only state; the UI re-reads after every change.

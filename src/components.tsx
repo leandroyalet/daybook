@@ -144,7 +144,7 @@ function tiltedCopy(card: HTMLElement): HTMLElement {
 export function TaskCard(props: {
   task: Task;
   categories: Category[];
-  /** Ticket ids and pull requests to show under the title: only while a search is on, the ones it matched. */
+  /** What to show under the title: only while a search is on, the task id, ticket ids and pull requests it matched. */
   tickets?: string[];
   actions: Actions;
 }) {

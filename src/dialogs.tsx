@@ -484,7 +484,7 @@ export function TaskDialog(props: {
   }
 
   return (
-    <Modal title={form.id === null ? "New task" : "Task"} tall dirty={dirty} onClose={close}>
+    <Modal title={form.id === null ? "New task" : `Task #${form.id}`} tall dirty={dirty} onClose={close}>
       {/* data-save: the form Cmd/Ctrl+Enter submits, from anywhere in the dialog (see App's key handler). */}
       <form data-save onSubmit={submit}>
         <div className="dialog-body">

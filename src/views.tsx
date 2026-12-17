@@ -7,7 +7,7 @@ import type { Actions } from "./components.tsx";
 import { formatDate, inSentence } from "./lib/dates.ts";
 import { boardColumns, COLUMNS, DONE_DAYS, goalProgress } from "./lib/domain.ts";
 import type { ColumnId } from "./lib/domain.ts";
-import { matchedPrs, matchedTickets, matchesSearch, searchTerms } from "./lib/search.ts";
+import { matchedId, matchedPrs, matchedTickets, matchesSearch, searchTerms } from "./lib/search.ts";
 
 export interface BoardProps {
   tasks: Task[];
@@ -113,7 +113,7 @@ function TaskBoard(props: BoardProps & { lead?: ReactNode }) {
                   key={t.id}
                   task={t}
                   categories={categories.filter((c) => t.category_ids.includes(c.id))}
-                  tickets={searching ? [...matchedTickets(t, terms), ...matchedPrs(t, terms)] : undefined}
+                  tickets={searching ? [...matchedId(t, terms), ...matchedTickets(t, terms), ...matchedPrs(t, terms)] : undefined}
                   actions={actions}
                 />
               ))}

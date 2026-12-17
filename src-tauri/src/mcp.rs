@@ -133,13 +133,13 @@ pub fn tools() -> Vec<Value> {
                 "goal_id": { "type": "integer", "description": "Only this goal's tasks." },
                 "category": { "type": "string", "description": "Only the tasks with this category, by name." },
                 "ticket": { "type": "string", "description": "Only the tasks with this Linear ticket, as its id (ENG-123) or its URL." },
-                "search": { "type": "string", "description": "Every word must appear in the title, description, checklist, ticket ids or pull requests. Case and accents do not matter; 123 finds ENG-123." },
+                "search": { "type": "string", "description": "Every word must appear in the title, description, checklist, ticket ids or pull requests. Case and accents do not matter; 123 finds ENG-123, and #42 finds the task with the id 42." },
             }),
             &[],
         ),
         tool(
             "search_tasks",
-            "Finds tasks, open and completed, by any text: words of the title, description or checklist, a Linear ticket id or URL, a pull request, a Claude session's directory or id, a category or the goal's title. A task is found when at least one word appears; those holding more of the words come first. Case and accents do not matter. Each task comes in full, as get_task gives it.",
+            "Finds tasks, open and completed, by any text: words of the title, description or checklist, a Linear ticket id or URL, a pull request, a Claude session's directory or id, a category, the goal's title, or the task's id written #42. A task is found when at least one word appears; those holding more of the words come first. Case and accents do not matter. Each task comes in full, as get_task gives it.",
             json!({
                 "query": { "type": "string", "description": "What to look for, such as: token refresh, ENG-123, acme/api#42." },
                 "limit": { "type": "integer", "minimum": 1, "description": "The most tasks to return. 20 when left out." },
@@ -370,6 +370,11 @@ fn fold(text: &str) -> String {
     text.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase()
 }
 
+/// The task a search word names by its id, written #42.
+fn names_task(word: &str, task: &Task) -> bool {
+    word.strip_prefix('#').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) && n.parse() == Ok(task.id))
+}
+
 /// The search box's rules: every word must appear somewhere in what the task holds, and a
 /// pasted ticket or pull request link counts as the ticket or pull request it names.
 fn matches_search(task: &Task, query: &str) -> bool {
@@ -380,7 +385,7 @@ fn matches_search(task: &Task, query: &str) -> bool {
     let held = fold(&held.join("\n"));
     query.split_whitespace().all(|word| {
         let term = db::linear_ticket(word).or_else(|| db::github_pr(word)).unwrap_or_else(|| word.to_string());
-        held.contains(&fold(&term))
+        names_task(word, task) || held.contains(&fold(&term))
     })
 }
 
@@ -398,7 +403,7 @@ fn words_held(task: &Task, query: &str, categories: &std::collections::HashMap<i
     let mut words: Vec<String> = query.split_whitespace().map(|word| fold(&db::linear_ticket(word).or_else(|| db::github_pr(&db::pr_url(word))).unwrap_or_else(|| word.to_string()))).collect();
     words.sort();
     words.dedup();
-    words.iter().filter(|word| held.contains(word.as_str())).count()
+    words.iter().filter(|word| names_task(word, task) || held.contains(word.as_str())).count()
 }
 
 fn names_of(db: &Db) -> Result<std::collections::HashMap<i64, String>> {
@@ -970,6 +975,10 @@ mod tests {
         assert_eq!(search(&mut db, json!({ "query": "zebra" })), Vec::<String>::new());
         let full = ok(&mut db, "search_tasks", json!({ "query": "rotate" }));
         assert_eq!((full[0]["checklist"][0]["title"].as_str(), full[0]["sessions"][0]["session_id"].as_str()), (Some("Rotate the token"), Some("abc-123")));
+        let milk = ok(&mut db, "list_tasks", json!({ "search": "milk" }))[0]["id"].as_i64().unwrap();
+        assert_eq!(search(&mut db, json!({ "query": format!("#{milk}") })), ["Buy milk"]);
+        assert_eq!(titles(&ok(&mut db, "list_tasks", json!({ "search": format!("#{milk}") }))), ["Buy milk"]);
+        assert!(!titles(&ok(&mut db, "list_tasks", json!({ "search": milk.to_string() }))).contains(&"Buy milk"), "a bare number is not an id");
         refused(&mut db, "search_tasks", json!({ "query": "  " }));
         refused(&mut db, "search_tasks", json!({}));
         refused(&mut db, "search_tasks", json!({ "query": "milk", "limit": 0 }));

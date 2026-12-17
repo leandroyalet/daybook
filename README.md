@@ -118,8 +118,9 @@ that contain every word, in their title, description, checklist or Linear
 ticket ids. Case and accents do not matter. A ticket is found by its full id
 or just its number: `ENG-123`, `eng-123` and `123` all find ENG-123, and so
 does pasting the ticket's link. On a goal's board it searches that goal's
-tasks; it combines with the category filter. While a search is on, a card
-also shows the ticket ids it matched. `Enter` or `↓` moves from the search box
+tasks; it combines with the category filter. `#42` finds the task with the ID 42, the number an agent names it by; the
+task's details show it in their heading. While a search is on, a card
+also shows the ticket ids it matched, and its ID when the search named it. `Enter` or `↓` moves from the search box
 to the first result; `Esc` on the board clears the search.
 
 Each list has "+ Add a task" at its foot. Within a column, tasks are ordered by
