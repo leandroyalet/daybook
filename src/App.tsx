@@ -15,9 +15,11 @@ import type { ColumnId } from "./lib/domain.ts";
 import { parseQuickAdd } from "./lib/quickAdd.ts";
 import { matchedTickets, matchesSearch, searchTerms } from "./lib/search.ts";
 import { applyTheme, loadTheme, nextTheme } from "./theme.ts";
+import { ProgressView } from "./progress.tsx";
 import { DashboardView, GoalBoardView, GoalsView } from "./views.tsx";
 
-type View = { name: "dashboard" | "goals" } | { name: "goal"; id: number };
+/** `progress` shows every task, or with `goalId` one goal's. */
+type View = { name: "dashboard" | "goals" } | { name: "goal"; id: number } | { name: "progress"; goalId: number | null };
 
 type Dialog =
   // `created`: categories made on the way to opening the dialog, still to be mentioned once it closes.
@@ -70,9 +72,10 @@ interface Confirm {
 /** How long a notice stays before it clears itself. */
 const NOTICE_MS = 6000;
 
-const NAV: ["dashboard" | "goals", string, IconName][] = [
-  ["dashboard", "Dashboard", "squareKanban"],
-  ["goals", "Goals", "target"],
+const NAV: [View, string, IconName][] = [
+  [{ name: "dashboard" }, "Dashboard", "squareKanban"],
+  [{ name: "goals" }, "Goals", "target"],
+  [{ name: "progress", goalId: null }, "Progress", "chartLine"],
 ];
 
 const rows = () => [...document.querySelectorAll<HTMLElement>("[data-row]")];
@@ -626,10 +629,15 @@ export default function App() {
       else if (shownGoal && key === "e") editGoal(shownGoal);
       else if (key === "1") go({ name: "dashboard" });
       else if (key === "2") go({ name: "goals" });
+      // From a goal's board, that goal's progress; from anywhere else, every task's.
+      else if (key === "3") go({ name: "progress", goalId: currentGoalId });
       else if (key === "n") quickInput.current?.focus();
       else if (key === "/") {
-        // Search lives on the boards; from the Goals screen it searches every task.
-        if (view.name === "goals") flushSync(() => go({ name: "dashboard" }));
+        // Search lives on the boards; from the Goals screen it searches every task, from a goal's progress that goal's.
+        if (view.name === "goals" || view.name === "progress") {
+          const to: View = view.name === "progress" && view.goalId !== null ? { name: "goal", id: view.goalId } : { name: "dashboard" };
+          flushSync(() => go(to));
+        }
         const search = document.querySelector<HTMLInputElement>("[data-search]");
         search?.focus();
         search?.select();
@@ -647,6 +655,7 @@ export default function App() {
       else if (key === "Escape" && error) setError(null);
       else if (key === "Escape" && query) setQuery("");
       else if (key === "Escape" && view.name === "goal") go({ name: "goals" });
+      else if (key === "Escape" && view.name === "progress" && view.goalId !== null) go({ name: "goal", id: view.goalId });
       else return;
       e.preventDefault();
     }
@@ -659,6 +668,7 @@ export default function App() {
   // ---- render ----
 
   const shownGoal = view.name === "goal" ? goals.find((g) => g.id === view.id) : undefined;
+  const progressGoal = view.name === "progress" ? goals.find((g) => g.id === view.goalId) : undefined;
   const board = {
     tasks,
     categories,
@@ -693,14 +703,14 @@ export default function App() {
           The quick-add field stops short of the full width to leave a stretch to take hold of. */}
       <header data-tauri-drag-region>
         <nav data-tauri-drag-region>
-          {NAV.map(([name, label, icon], i) => (
+          {NAV.map(([to, label, icon], i) => (
             <button
-              key={name}
-              aria-current={view.name === name || (name === "goals" && view.name === "goal") ? "page" : undefined}
+              key={to.name}
+              aria-current={view.name === to.name || (to.name === "goals" && view.name === "goal") ? "page" : undefined}
               title={`${label} (${i + 1})`}
               aria-label={label}
               tabIndex={0}
-              onClick={() => go({ name })}
+              onClick={() => go(to)}
             >
               <Icon name={icon} />
             </button>
@@ -743,8 +753,29 @@ export default function App() {
           <DashboardView {...board} />
         ) : view.name === "goals" ? (
           <GoalsView goals={goals} actions={actions} onNewGoal={() => openDialog({ kind: "goal", input: newGoal() })} />
+        ) : view.name === "progress" ? (
+          view.goalId !== null && !progressGoal ? (
+            <p className="empty">This goal no longer exists.</p>
+          ) : (
+            // Another goal, or every task, is another opening: it starts again from Last 30 days, projection off.
+            <ProgressView
+              key={view.goalId ?? "all"}
+              tasks={tasks}
+              goal={progressGoal}
+              today={today}
+              load={api.listTasks}
+              onError={setError}
+              onBack={() => view.goalId !== null && go({ name: "goal", id: view.goalId })}
+            />
+          )
         ) : shownGoal ? (
-          <GoalBoardView {...board} goal={shownGoal} onBack={() => go({ name: "goals" })} onEdit={() => editGoal(shownGoal)} />
+          <GoalBoardView
+            {...board}
+            goal={shownGoal}
+            onBack={() => go({ name: "goals" })}
+            onEdit={() => editGoal(shownGoal)}
+            onProgress={() => go({ name: "progress", goalId: shownGoal.id })}
+          />
         ) : (
           <p className="empty">This goal no longer exists.</p>
         )}

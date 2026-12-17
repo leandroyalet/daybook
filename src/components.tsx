@@ -309,6 +309,36 @@ export function roveKeys(e: KeyboardEvent<HTMLElement>) {
   buttons[to]?.focus();
 }
 
+/** A choice of one, as a row of buttons. `quiet` is the smaller, plainer one that sits beside a main one. */
+export function Tabs<T extends string>(props: {
+  options: [T, string][];
+  value: T;
+  onChange: (value: T) => void;
+  label?: string;
+  quiet?: boolean;
+}) {
+  return (
+    // One tab stop, on the tab that is showing; ← → move between them.
+    <div
+      className={props.quiet ? "tabs quiet" : "tabs"}
+      role={props.label ? "group" : undefined}
+      aria-label={props.label}
+      onKeyDown={roveKeys}
+    >
+      {props.options.map(([value, label]) => (
+        <button
+          key={value}
+          aria-pressed={value === props.value}
+          tabIndex={value === props.value ? 0 : -1}
+          onClick={() => props.onChange(value)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Category chips as one group: Tab reaches the group, and the arrow keys move within it. */
 export function Chips(props: {
   label: string;

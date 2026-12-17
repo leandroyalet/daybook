@@ -99,6 +99,20 @@ columns, and a task changes status by being **dragged to another column**:
   `C` copies it as Markdown for a standup or a comment; there each ticket and
   pull request is a link: `[DBK-1](…) ([#42](…)): Fix login`, or, with several
   tickets or pull requests, `Fix login | [DBK-1](…), [DBK-2](…) ([#42](…), [#43](…))`.
+- **Progress** (`3`, or the chart icon) is a burnup chart: a stepped line of
+  how many tasks there are (the scope) and a line of how many are completed,
+  each counted from the local day the task was created or completed. It
+  covers every task, or, from a goal's board (`3` there, or its Progress
+  button), that goal's tasks; `Esc` goes back to the board. The period is
+  This week, Last 7 days, Last 30 days (where it opens), This quarter (a point
+  a week) or All time (from the first task, or the goal's creation, with a
+  point a day, a week or a month as the span grows). Tasks can be narrowed to
+  those with a Linear ticket or those without. The **projection** switch
+  continues the completed line at the pace of the last 14 days until it meets
+  the scope, and says on which day; the axis grows to at most twice the
+  period. Point at the chart, or focus it and use `←` `→` `Home` `End`, to
+  read a day's numbers. Every completed task counts, however old, so the
+  chart reads them all from the database.
 - Closing a task or goal with **unsaved edits** (Esc, Cancel or a click
   outside) asks before discarding them.
 - **Deleting a task** happens at once, and **Undo** (`Cmd/Ctrl+Z`, or the
@@ -112,7 +126,8 @@ columns, and a task changes status by being **dragged to another column**:
   with Cancel as the default.
 - A goal's board shows its **progress** and target date beside its name.
 - Every button and checkbox is a **Tab** stop. Within a group (category chips,
-  colours, the Goals tabs, the two answers to a question) `←` `→` move.
+  colours, the Goals tabs, Progress's period and tickets, the two answers to a
+  question) `←` `→` move.
 
 The **search** box above the board (`/`) narrows it as you type to the tasks
 that contain every word, in their title, description, checklist or Linear
@@ -205,13 +220,14 @@ choice is the only thing stored elsewhere (the webview's localStorage).
 
 | Key                | Action                                              |
 | ------------------ | --------------------------------------------------- |
-| `1` `2`            | Dashboard, Goals                                    |
+| `1` `2` `3`        | Dashboard, Goals, Progress (on a goal's board: that goal's) |
 | `N`                | Add to the Inbox (Enter saves, Shift+Enter: details)|
 | `/`                | Search tasks (Enter or ↓: to the results)           |
 | `O`                | Open the selected task's Linear ticket, or else its pull request |
 | `C`                | Category filter (`←` `→` between categories, Space picks) |
 | `G`                | New goal                                            |
 | `D`                | Day summary (`←` `→` change the day, `C` copies it as Markdown) |
+| `←` `→` / `Home` `End` | On the Progress chart: the point before, after, the first, the last |
 | `J` `K` / `↓` `↑`  | Move between cards                                  |
 | `H` `L` / `←` `→`  | Move between columns                                |
 | `Shift` + `←` `→` (or `H` `L`) | Move the selected task to the next column |
@@ -219,7 +235,7 @@ choice is the only thing stored elsewhere (the webview's localStorage).
 | `Enter` / `E`      | Open the task; on a goal, Enter opens, E: details   |
 | `Backspace` / `Delete` | Delete the selected task at once; a goal asks first |
 | `Cmd/Ctrl+Z`       | Undo the last move, completion or delete; in a task's details, the last removed item, ticket, pull request or session |
-| `Esc`              | Leave a field, dismiss an error, clear the search, close a dialog, go back |
+| `Esc`              | Leave a field, dismiss an error, clear the search, close a dialog, go back (from a goal's progress, to its board) |
 | `Cmd/Ctrl+Enter`   | Save from inside a dialog                           |
 | `Cmd/Ctrl+I`       | In a task's details, go to "Add an item…"           |
 | `Cmd/Ctrl+,`       | Settings: the MCP server and its port               |
@@ -249,10 +265,11 @@ src-tauri/src/db.rs     schema, migrations, validation, all SQL (+ tests)
 src-tauri/src/mcp.rs    the MCP server: its tools, and the HTTP listener on the loopback address (+ tests)
 src-tauri/src/main.rs   the Tauri commands wrapping db.rs, and the MCP server's switch
 src/api.ts              typed wrappers for those commands
-src/lib/                pure logic: dates, board columns, quick-add parsing, search, day summary (+ tests)
+src/lib/                pure logic: dates, board columns, quick-add parsing, search, day summary, burnup counts and chart geometry (+ tests)
 src/App.tsx             state, keyboard handling, layout
 src/views.tsx           the GTD board (Dashboard, a goal) and the Goals screen
-src/components.tsx      board, columns, cards, progress bar, modal
+src/progress.tsx        the Progress view: its controls and the burnup chart, drawn as hand-written SVG
+src/components.tsx      board, columns, cards, tabs, progress bar, modal
 src/dialogs.tsx         task details (with checklist and tickets), goal details, categories, day summary, settings, confirm, help
 ```
 

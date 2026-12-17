@@ -1256,7 +1256,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
   [
     "Getting around",
     [
-      ["1 2", "Dashboard, Goals"],
+      ["1 2 3", "Dashboard, Goals, Progress (on a goal's board, that goal's progress)"],
       ["J K or ↓ ↑", "Move between cards"],
       ["H L or ← →", "Move between columns"],
       ["/", "Search tasks: text, a Linear ticket by id or number (ENG-123, 123), or a pull request (daybook#12). Enter or ↓ goes to the results"],
@@ -1292,6 +1292,14 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ["Enter", "Open the selected goal's board"],
       ["E", "Open its details"],
       ["Backspace", "Delete it, after asking"],
+    ],
+  ],
+  [
+    "Progress",
+    [
+      ["3", "Burnup chart of every task; on a goal's board, of that goal's tasks"],
+      ["← →", "On the chart: the point before, the point after (Home, End: the first, the last)"],
+      ["Esc", "From a goal's progress, back to its board"],
     ],
   ],
   [

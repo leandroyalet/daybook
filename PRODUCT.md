@@ -50,6 +50,8 @@ Capabilities:
 - Categories with a name and one of ten stored colour names.
 - Search across title, description, checklist and Linear ticket ids; a ticket
   is found by its full id or just its number.
+- A burnup chart of scope and completed tasks over a chosen period, for every
+  task or one goal, narrowed by Linear ticket, with an optional projection.
 - A full set of keyboard shortcuts, and a system / light / dark theme switch.
 - An optional local MCP server (off by default, port set by the user) for agents on the same computer.
 

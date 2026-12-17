@@ -467,6 +467,53 @@ main > * {
 .tabs button[aria-pressed="true"] {
   font-weight: 600;
 }
+/* Beside a main choice, a smaller one that steps back: the choice shows in the words alone. */
+.tabs.quiet button {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.tabs.quiet button[aria-pressed="true"] {
+  background: none;
+}
+.tabs.quiet button:hover {
+  background: var(--hover);
+}
+
+/* The switch (a setting, the projection): a track with a knob that sits at the far end while on. */
+button.toggle {
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  transition: background-color 0.15s;
+}
+button.toggle[aria-checked="true"] {
+  background: var(--accent);
+}
+button.toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: translate 0.15s;
+}
+button.toggle[aria-checked="true"]::after {
+  translate: 14px 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  button.toggle,
+  button.toggle::after {
+    transition: none;
+  }
+}
 
 /* ---- board ---- */
 
@@ -816,6 +863,218 @@ dialog .composer {
 .toast.error {
   border-color: var(--danger);
   color: var(--danger);
+}
+
+/* Read out, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- progress ---- */
+
+/* On a goal's board, the way to its progress sits at the far end of the goal's row. */
+.toolbar.identity > .to-progress {
+  margin-left: auto;
+}
+/* A goal's progress is named by the way back to its board; a long name is cut short. */
+.toolbar.identity > .back {
+  min-width: 0;
+}
+.toolbar.identity > .back > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* In a narrow window the choices on the right go to a line of their own. */
+.toolbar.controls {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.controls-end {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.chart-empty {
+  margin-top: 48px;
+  text-align: center;
+}
+
+.standing {
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.standing strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* The chart is drawn in real pixels; the box only gives it its size (see BurnupChart). */
+.burnup {
+  position: relative;
+  height: clamp(240px, 48vh, 420px);
+  border-radius: 6px;
+}
+.burnup svg {
+  display: block;
+}
+.burnup text {
+  font-size: 11px;
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.burnup .today-label {
+  font-size: 10px;
+}
+.burnup .grid {
+  stroke: var(--border);
+}
+.burnup .baseline {
+  stroke: color-mix(in srgb, var(--muted) 40%, var(--border));
+}
+/* Today, where the axis runs on past it. Dotted in a shade the gridlines cannot be mistaken for. */
+.burnup .today {
+  stroke: color-mix(in srgb, var(--muted) 60%, transparent);
+  stroke-dasharray: 1 3;
+}
+.line-scope,
+.line-completed,
+.line-projection {
+  fill: none;
+  stroke-linejoin: round;
+}
+.line-scope {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+.line-completed {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.line-projection {
+  stroke: var(--accent);
+  stroke-opacity: 0.7;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.burnup .fill-top {
+  stop-color: var(--accent);
+  stop-opacity: 0.22;
+}
+.burnup .fill-bottom {
+  stop-color: var(--accent);
+  stop-opacity: 0;
+}
+.burnup .cursor {
+  stroke: var(--muted);
+}
+.burnup .dot {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.burnup :is(.dot, .lone).scope {
+  fill: var(--muted);
+}
+.burnup :is(.dot, .lone).completed {
+  fill: var(--accent);
+}
+
+/* When the chart first shows, its lines draw from the left (pathLength="1" makes a dash of 1 the
+   whole line) and the area under them fades in after. Nothing is held once it ends: the lines are
+   plain paths again, which later changes move to their new shape. */
+.burnup .draw {
+  animation: burnup-draw 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.burnup .area {
+  animation: burnup-fade 500ms 250ms ease-out backwards;
+}
+@keyframes burnup-draw {
+  from {
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes burnup-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .burnup .draw,
+  .burnup .area {
+    animation: none;
+  }
+}
+
+/* The numbers of the day being read, beside its line. It never takes the pointer. */
+.burnup-tip {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  min-width: 128px;
+  padding: 6px 10px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.burnup-tip .tip-day {
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+.burnup-tip dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.burnup-tip dt {
+  color: var(--muted);
+}
+.burnup-tip dd {
+  font-variant-numeric: tabular-nums;
+}
+.burnup-tip .tip-percent {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 6px;
+  padding-left: 36px; /* under the plot, not under the counts beside it */
+  font-size: 12px;
+  color: var(--muted);
+}
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ---- dialogs ---- */
@@ -1589,41 +1848,6 @@ dialog .buttons > button[aria-disabled="true"]:hover {
 .settings .port {
   width: 84px;
   font-variant-numeric: tabular-nums;
-}
-/* The switch: a track with a knob that sits at the far end while on. */
-.settings button.toggle {
-  flex: none;
-  position: relative;
-  width: 34px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--muted) 45%, transparent);
-  transition: background-color 0.15s;
-}
-.settings button.toggle[aria-checked="true"] {
-  background: var(--accent);
-}
-.settings button.toggle::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fff;
-  transition: translate 0.15s;
-}
-.settings button.toggle[aria-checked="true"]::after {
-  translate: 14px 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings button.toggle,
-  .settings button.toggle::after {
-    transition: none;
-  }
 }
 .settings .state-word,
 .settings .range,

@@ -2,7 +2,7 @@ import { Icon } from "./icons.tsx";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { Category, Goal, GoalStatus, Task, TaskStatus } from "./api.ts";
-import { Board, Chips, Column, GoalCard, ProgressBar, roveKeys, TaskCard } from "./components.tsx";
+import { Board, Chips, Column, GoalCard, ProgressBar, Tabs, TaskCard } from "./components.tsx";
 import type { Actions } from "./components.tsx";
 import { formatDate, inSentence } from "./lib/dates.ts";
 import { boardColumns, COLUMNS, DONE_DAYS, goalProgress } from "./lib/domain.ts";
@@ -131,8 +131,8 @@ export function DashboardView(props: BoardProps) {
 }
 
 /** The same board, narrowed to one goal's tasks. */
-export function GoalBoardView(props: BoardProps & { goal: Goal; onBack: () => void; onEdit: () => void }) {
-  const { goal, onBack, onEdit, ...board } = props;
+export function GoalBoardView(props: BoardProps & { goal: Goal; onBack: () => void; onEdit: () => void; onProgress: () => void }) {
+  const { goal, onBack, onEdit, onProgress, ...board } = props;
   return (
     <TaskBoard
       {...board}
@@ -147,6 +147,10 @@ export function GoalBoardView(props: BoardProps & { goal: Goal; onBack: () => vo
             {goal.title}
           </button>
           <GoalFacts goal={goal} today={board.today} />
+          <button className="link to-progress" tabIndex={0} title="Progress (3)" onClick={onProgress}>
+            <Icon name="chartLine" size={14} />
+            Progress
+          </button>
         </>
       }
     />
@@ -167,24 +171,6 @@ function GoalFacts({ goal, today }: { goal: Goal; today: string }) {
       )}
       {goal.target_date && <span>by {inSentence(formatDate(goal.target_date, today))}</span>}
     </span>
-  );
-}
-
-function Tabs<T extends string>(props: { options: [T, string][]; value: T; onChange: (value: T) => void }) {
-  return (
-    // One tab stop, on the tab that is showing; ← → move between them.
-    <div className="tabs" onKeyDown={roveKeys}>
-      {props.options.map(([value, label]) => (
-        <button
-          key={value}
-          aria-pressed={value === props.value}
-          tabIndex={value === props.value ? 0 : -1}
-          onClick={() => props.onChange(value)}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
   );
 }
 
