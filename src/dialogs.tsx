@@ -1267,7 +1267,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ["1 2 3", "Dashboard, Goals, Progress (on a goal's board, that goal's progress)"],
       ["J K or ↓ ↑", "Move between cards"],
       ["H L or ← →", "Move between columns"],
-      ["/", "Search tasks: text, a Linear ticket by id or number (ENG-123, 123), or a pull request (daybook#12). Enter or ↓ goes to the results"],
+      ["F or /", "Search tasks: text, a Linear ticket by id or number (ENG-123, 123), or a pull request (daybook#12). Enter or ↓ goes to the results"],
       ["C", "Category filter (← → between categories, Space to pick)"],
       ["Tab", "Every button and checkbox; ← → within chips, colours, tabs and a question's two answers"],
       ["Esc", "Leave a field, dismiss an error, clear the search, close a dialog, go back"],
@@ -1276,7 +1276,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
   [
     "Tasks",
     [
-      ["N", "Add a task to the Inbox (Enter saves, Shift+Enter opens details)"],
+      ["N", "Add a task to the Inbox: the search field becomes quick add (Enter saves, Shift+Enter opens details, Esc back to search)"],
       ["Enter or E", "Open the selected task"],
       ["X or Space", "Complete or reopen it"],
       ["Shift + ← →", "Move it to the next column (H and L work too)"],

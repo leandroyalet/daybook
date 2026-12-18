@@ -293,29 +293,65 @@ nav button[aria-current="page"] {
   color: var(--text);
 }
 
-/* Stops short of the full width: what is left of the header is where the window is taken hold of. */
+/* The one field of the main screen: it searches, or adds a task. Its icons, its text and what it
+   found are one box, a quiet fill until it is typed in; the ring is drawn around the whole of it.
+   Stops short of the full width: what is left of the header is where the window is taken hold of. */
 .quick {
   flex: 0 1 560px;
   display: flex;
-  min-width: 80px;
+  align-items: center;
+  gap: 6px;
+  min-width: 140px;
+  padding: 0 3px;
+  border-radius: 6px;
+  background: var(--hover);
 }
 header .theme {
   margin-left: auto;
 }
+.quick:focus-within {
+  background: var(--surface);
+}
+.quick:has(input:focus) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .quick input {
   flex: 1;
+  padding-left: 2px;
+  border: none;
+  background: none;
+  outline: none; /* the ring is the box's, above */
 }
-/* The two fields of the main screen are a quiet fill, and a field proper once typed in. */
-.quick input {
-  border-color: transparent;
+/* Search or add: the one in use stands on a ground of its own, the other waits in grey. */
+.modes {
+  flex: none;
+  display: flex;
+  gap: 1px;
 }
-.quick input,
-.search {
-  background: var(--hover);
+.modes button,
+.quick .clear {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
 }
-.quick input:focus,
-.search:focus-within {
+.modes button:hover,
+.quick .clear:hover {
+  color: var(--text);
+}
+.modes button[aria-pressed="true"] {
   background: var(--surface);
+  color: var(--text);
+}
+/* Typed in, the field is already the surface: the mode in use takes the fill the field had. */
+.quick:focus-within .modes button[aria-pressed="true"] {
+  background: var(--hover);
 }
 
 main {
@@ -362,30 +398,6 @@ main > * {
   flex: none;
 }
 
-.search {
-  flex: 0 1 240px;
-  min-width: 120px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-left: 9px;
-  border-radius: 6px;
-  color: var(--muted);
-}
-.search input {
-  flex: 1;
-  padding-left: 0;
-  border: none;
-  background: none;
-  color: var(--text);
-  outline: none; /* the ring is the box's, below */
-  appearance: none;
-  -webkit-appearance: none;
-}
-.search:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .found {
   flex: none;
   font-size: 12px;

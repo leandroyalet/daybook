@@ -16,7 +16,6 @@ export interface BoardProps {
   today: string;
   /** The search text, and the one category shown (null for all). App owns both, to clear and to report on them. */
   query: string;
-  onQuery: (query: string) => void;
   filter: number | null;
   onFilter: (categoryId: number | null) => void;
   actions: Actions;
@@ -47,36 +46,12 @@ function TaskBoard(props: BoardProps & { lead?: ReactNode }) {
     () => boardColumns(tasks.filter((t) => (shown === null || t.category_ids.includes(shown)) && matchesSearch(t, terms))),
     [tasks, shown, terms],
   );
-  const found = COLUMNS.reduce((n, { id }) => n + columns[id].length, 0);
 
   return (
     <>
       {/* A goal's board says which goal it is on a row of its own, so the tools below sit where the Dashboard has them. */}
       {props.lead && <div className="toolbar identity">{props.lead}</div>}
       <div className="toolbar">
-        {/* The field and its icon are one box; the ring of the field inside is drawn around both. */}
-        <label className="search">
-          <Icon name="search" size={14} />
-          <input
-          type="search"
-          data-search
-          value={query}
-          onChange={(e) => props.onQuery(e.target.value)}
-          onKeyDown={(e) => {
-            // Into the results, keeping the search. Escape leaves the field too; on the board it clears (see App).
-            if (e.key !== "Enter" && e.key !== "ArrowDown") return;
-            e.preventDefault();
-            document.querySelector<HTMLElement>("[data-row]")?.focus();
-          }}
-          placeholder="Search…  (/)"
-          aria-label="Search tasks"
-        />
-        </label>
-        {searching && (
-          <span className="found" role="status">
-            {found === 0 ? "No matches" : found === 1 ? "1 match" : `${found} matches`}
-          </span>
-        )}
         <Chips
           label="Show one category"
           categories={categories}

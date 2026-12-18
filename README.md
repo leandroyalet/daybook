@@ -134,7 +134,14 @@ columns, and a task changes status by being **dragged to another column**:
   colours, the Goals tabs, Progress's period and tickets, the two answers to a
   question) `←` `→` move.
 
-The **search** box above the board (`/`) narrows it as you type to the tasks
+The header has one field. It **searches** unless asked to add a task: `F`
+(or `/`) puts the caret in it as a search, `N` turns it into quick add, and
+the magnifier and the plus at its start show which it is and switch it with
+a click. Quick add stays on for the next task; `Esc`, or leaving it empty,
+hands the field back to the search, which was kept meanwhile. While a search
+is on, the field says how many tasks match and has a button that clears it.
+
+The search narrows the board as you type to the tasks
 that contain every word, in their title, description, checklist or Linear
 ticket ids. Case and accents do not matter. A ticket is found by its full id
 or just its number: `ENG-123`, `eng-123` and `123` all find ENG-123, and so
@@ -226,8 +233,8 @@ choice is the only thing stored elsewhere (the webview's localStorage).
 | Key                | Action                                              |
 | ------------------ | --------------------------------------------------- |
 | `1` `2` `3`        | Dashboard, Goals, Progress (on a goal's board: that goal's) |
-| `N`                | Add to the Inbox (Enter saves, Shift+Enter: details)|
-| `/`                | Search tasks (Enter or ↓: to the results)           |
+| `F` / `/`          | Search tasks (Enter or ↓: to the results)           |
+| `N`                | Add to the Inbox: the field turns to quick add (Enter saves, Shift+Enter: details, Esc: back to search) |
 | `O`                | Open the selected task's Linear ticket, or else its pull request |
 | `C`                | Category filter (`←` `→` between categories, Space picks) |
 | `G`                | New goal                                            |

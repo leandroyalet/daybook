@@ -119,6 +119,8 @@ export default function App() {
   const [theme, setTheme] = useState(loadTheme);
   const [quick, setQuick] = useState("");
   const quickInput = useRef<HTMLInputElement>(null);
+  // The header has one field: it searches unless asked to add a task. Each mode keeps its own text.
+  const [mode, setMode] = useState<"search" | "add">("search");
 
   // Selection is DOM focus on a card. These remember where it was so it can be
   // restored after a board re-renders or a dialog closes: by position, or by
@@ -517,7 +519,26 @@ export default function App() {
 
   async function submitQuick(e: FormEvent) {
     e.preventDefault();
+    if (mode === "search") return; // Enter in a search goes to its results (see the field)
     if (await addTask(quick, "inbox")) setQuick("");
+  }
+
+  /** The board a search belongs on: search lives on the boards, not on the Goals or Progress screens. */
+  function searchBoard(): View | null {
+    if (view.name === "goals") return { name: "dashboard" };
+    if (view.name === "progress") return view.goalId !== null ? { name: "goal", id: view.goalId } : { name: "dashboard" };
+    return null;
+  }
+
+  /** Puts the header field in a mode and the caret in it. A search started away from a board opens the board first. */
+  function focusField(next: "search" | "add") {
+    const board = next === "search" ? searchBoard() : null;
+    flushSync(() => {
+      if (board) go(board);
+      setMode(next);
+    });
+    quickInput.current?.focus();
+    if (next === "search") quickInput.current?.select();
   }
 
   // ---- keyboard ----
@@ -638,17 +659,8 @@ export default function App() {
       else if (key === "2") go({ name: "goals" });
       // From a goal's board, that goal's progress; from anywhere else, every task's.
       else if (key === "3") go({ name: "progress", goalId: currentGoalId });
-      else if (key === "n") quickInput.current?.focus();
-      else if (key === "/") {
-        // Search lives on the boards; from the Goals screen it searches every task, from a goal's progress that goal's.
-        if (view.name === "goals" || view.name === "progress") {
-          const to: View = view.name === "progress" && view.goalId !== null ? { name: "goal", id: view.goalId } : { name: "dashboard" };
-          flushSync(() => go(to));
-        }
-        const search = document.querySelector<HTMLInputElement>("[data-search]");
-        search?.focus();
-        search?.select();
-      }
+      else if (key === "n") focusField("add");
+      else if (key === "f" || key === "/") focusField("search");
       // The category filter; with no categories yet, the button that makes some.
       else if (key === "c") document.querySelector<HTMLElement>(".toolbar .chip[tabindex='0'], [data-categories]")?.focus();
       else if (key === "g") openDialog({ kind: "goal", input: newGoal() });
@@ -676,12 +688,13 @@ export default function App() {
 
   const shownGoal = view.name === "goal" ? goals.find((g) => g.id === view.id) : undefined;
   const progressGoal = view.name === "progress" ? goals.find((g) => g.id === view.goalId) : undefined;
+  const terms = searchTerms(query);
+  const found = tasks.filter((t) => (shownFilter === null || t.category_ids.includes(shownFilter)) && matchesSearch(t, terms)).length;
   const board = {
     tasks,
     categories,
     today,
     query,
-    onQuery: setQuery,
     allDone,
     onAllDone: setAllDone,
     olderDone,
@@ -723,20 +736,81 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <form className="quick" onSubmit={submitQuick}>
+        <form className="quick" data-mode={mode} onSubmit={submitQuick}>
+          {/* What the field does. Both stay in sight, so adding a task is never a hidden turn of the search. */}
+          <div className="modes" role="group" aria-label="What the field does">
+            <button
+              type="button"
+              aria-pressed={mode === "search"}
+              title="Search (F)"
+              aria-label="Search"
+              tabIndex={0}
+              onClick={() => focusField("search")}
+            >
+              <Icon name="search" size={14} />
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === "add"}
+              title="Add a task (N)"
+              aria-label="Add a task"
+              tabIndex={0}
+              onClick={() => focusField("add")}
+            >
+              <Icon name="plus" size={14} />
+            </button>
+          </div>
           <input
             ref={quickInput}
-            value={quick}
-            onChange={(e) => setQuick(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && e.shiftKey) {
-                e.preventDefault();
-                void openQuickDetails();
-              }
+            data-search={mode === "search" ? "" : undefined}
+            value={mode === "search" ? query : quick}
+            onChange={(e) => {
+              if (mode === "add") return setQuick(e.target.value);
+              // Typed into from the Goals or Progress screen: the search opens the board it narrows.
+              const to = searchBoard();
+              if (to) go(to);
+              setQuery(e.target.value);
             }}
-            placeholder={shownGoal ? `Add a task to "${shownGoal.title}"…` : "Add to the Inbox…  (N)"}
-            aria-label="Quick add task"
+            onKeyDown={(e) => {
+              if (mode === "add") {
+                if (e.key === "Enter" && e.shiftKey) {
+                  e.preventDefault();
+                  void openQuickDetails();
+                }
+                // Escape leaves the field (see the keyboard handler) and hands it back to the search.
+                if (e.key === "Escape") setMode("search");
+                return;
+              }
+              // Into the results, keeping the search. Escape leaves the field too; on the board it clears.
+              if (e.key !== "Enter" && e.key !== "ArrowDown") return;
+              e.preventDefault();
+              document.querySelector<HTMLElement>("[data-row]")?.focus();
+            }}
+            // Left with nothing typed, it is a search again; a line not yet added waits where it is.
+            onBlur={() => mode === "add" && !quick.trim() && setMode("search")}
+            placeholder={mode === "search" ? "Search…  (F)" : shownGoal ? `Add a task to "${shownGoal.title}"…` : "Add to the Inbox…  (N)"}
+            aria-label={mode === "search" ? "Search tasks" : "Quick add task"}
           />
+          {mode === "search" && terms.length > 0 && (
+            <>
+              <span className="found" role="status">
+                {found === 0 ? "No matches" : found === 1 ? "1 match" : `${found} matches`}
+              </span>
+              <button
+                type="button"
+                className="clear"
+                title="Clear the search (Esc)"
+                aria-label="Clear the search"
+                tabIndex={0}
+                onClick={() => {
+                  setQuery("");
+                  quickInput.current?.focus();
+                }}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </>
+          )}
         </form>
         <button
           className="theme"
@@ -953,6 +1027,7 @@ export default function App() {
             setDialog(null);
             if (input.id === null) {
               setQuick("");
+              setMode("search"); // the line became this task: the field has nothing left to add
               if (saved) say(addedNotice(saved, dialog.created ?? []));
             }
           }}
